@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { BookOpen, Feather, Flower2 } from "lucide-react";
+import { BookOpen, Feather } from "lucide-react";
 import { useAppStore } from "../../store/useAppStore";
 
 export default function Journal() {

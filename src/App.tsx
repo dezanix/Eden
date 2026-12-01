@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence } from "framer-motion";
 import Layout from "./components/layout/Layout";
 import Cursor from "./components/cursor/Cursor";
 import LoadingScreen from "./components/loading/LoadingScreen";
@@ -14,7 +14,6 @@ import Profile from "./pages/Profile/Profile";
 import { useAppStore } from "./store/useAppStore";
 
 const GROWTH_TICK_MS = 2000;
-const GROWTH_DELTA = 0.05;
 
 function GrowthEngine() {
   useEffect(() => {

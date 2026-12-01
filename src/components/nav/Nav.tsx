@@ -1,6 +1,5 @@
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import { Leaf, Volume2, VolumeX } from "lucide-react";
-import { useState } from "react";
 import { useAppStore } from "../../store/useAppStore";
 
 const LINKS = [
@@ -8,17 +7,13 @@ const LINKS = [
   { to: "/garden", label: "My Garden" },
   { to: "/collection", label: "Collection" },
   { to: "/journal", label: "Journal" },
+  { to: "/achievements", label: "Achievements" },
   { to: "/profile", label: "Profile" },
 ];
 
 export default function Nav() {
-  const location = useLocation();
   const sound = useAppStore((s) => s.sound);
   const setSound = useAppStore((s) => s.setSound);
-  const [soundOpen, setSoundOpen] = useState(false);
-
-  const isActive = (to: string) =>
-    to === "/" ? location.pathname === "/" : location.pathname.startsWith(to);
 
   return (
     <>
@@ -48,7 +43,7 @@ export default function Nav() {
           <div className="relative">
             <button
               type="button"
-              onClick={() => setSound((s) => ({ ...s, enabled: !s.enabled }))}
+              onClick={() => setSound({ ...sound, enabled: !sound.enabled })}
               aria-label={sound.enabled ? "Mute ambient sound" : "Enable ambient sound"}
               className="flex h-10 w-10 items-center justify-center rounded-full border border-emerald-300/30 bg-emerald-900/40 text-emerald-100 transition hover:bg-emerald-800/50"
             >

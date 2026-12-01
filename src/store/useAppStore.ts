@@ -72,14 +72,14 @@ export const useAppStore = create<AppState>()(
             ...s.objects,
             { ...input, id: crypto.randomUUID() },
           ],
-          past: s.objects.map((o) => ({ ...o })),
+          past: [s.objects.map((o) => ({ ...o }))],
           future: [],
           stats: { ...s.stats, placed: s.stats.placed + 1 },
         })),
       updateObject: (id, patch) =>
         set((s) => ({
           objects: s.objects.map((o) => (o.id === id ? { ...o, ...patch } : o)),
-          past: s.objects.map((o) => ({ ...o })),
+          past: [s.objects.map((o) => ({ ...o }))],
           future: [],
         })),
       removeObjects: (ids) =>
@@ -88,7 +88,7 @@ export const useAppStore = create<AppState>()(
           const next = s.objects.filter((o) => !removed.has(o.id));
           return {
             objects: next,
-            past: s.objects.map((o) => ({ ...o })),
+            past: [s.objects.map((o) => ({ ...o }))],
             future: [],
           };
         }),
@@ -112,7 +112,7 @@ export const useAppStore = create<AppState>()(
           const objects = next.map((o) => ({ ...o }));
           return {
             objects,
-            past: [...s.past.map((o) => ({ ...o })), s.objects.map((o) => ({ ...o }))],
+            past: [...s.past, s.objects],
             future: s.future.slice(0, -1),
           };
         }),

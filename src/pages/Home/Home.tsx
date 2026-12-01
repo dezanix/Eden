@@ -1,11 +1,12 @@
+import type { CSSProperties } from "react";
 import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { ArrowRight, Compass, Flower2, Sprout, TrendingUp } from "lucide-react";
 import Glass from "../../components/glass/Glass";
 
-function LeafMark({ className }: { className?: string }) {
+function LeafMark({ className, style }: { className?: string; style?: CSSProperties }) {
   return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} style={style}>
       <path d="M12 2c3.5 2.5 5 6.5 5 10a5 5 0 1 1-10 0c0-4 1.5-8 5-10z" />
       <path d="M12 8c2.5 2 3.5 5 3.5 8a3.5 3.5 0 1 1-7 0c0-3 1-6 3.5-8z" />
     </svg>
@@ -25,7 +26,7 @@ function Hero() {
           <path d="M0,120 C260,70 520,150 780,110 C1040,70 1260,140 1440,100 L1440,160 L0,160 Z" fill="#0a1f16" />
         </svg>
         <LeafMark className="animate-float absolute top-[18%] left-[10%] h-8 w-8 text-emerald-300/60" />
-        <LeafMark className="animate-float-delayed absolute top-[26%] right-[12%] h-6 w-6 text-emerald-200/50" />
+        <LeafMark className="animate-float absolute top-[26%] right-[12%] h-6 w-6 text-emerald-200/50" style={{ animationDelay: "2.4s" }} />
         <div className="animate-firefly absolute top-[12%] left-[38%] h-1.5 w-1.5 rounded-full bg-emerald-100" />
         <div className="animate-firefly absolute top-[22%] left-[62%] h-1.5 w-1.5 rounded-full bg-emerald-100" style={{ animationDelay: "3s" }} />
         <div className="animate-firefly absolute top-[8%] left-[48%] h-1 w-1 rounded-full bg-gold" style={{ animationDelay: "6s" }} />

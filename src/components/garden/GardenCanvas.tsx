@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent, WheelEvent } from "react";
 import { useAppStore } from "../../store/useAppStore";
-import { PLANTS } from "../../data/plants";
-import type { Camera, ObjectType, PlacedObject, PlantState } from "../../types";
+import { PLANTS, type PlantDef } from "../../data/plants";
+import type { Camera, ObjectType, PlacedObject } from "../../types";
 
 export interface PlaceableItem {
   key: string;
@@ -36,7 +36,7 @@ function withAlpha(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function drawFlower(ctx: CanvasRenderingContext2D, def?: PlantState) {
+function drawFlower(ctx: CanvasRenderingContext2D, def?: PlantDef) {
   const petal = def?.petal ?? "#57a376";
   const stem = def?.stem ?? "#176b4d";
   ctx.strokeStyle = stem;
@@ -167,7 +167,7 @@ function drawPath(ctx: CanvasRenderingContext2D, o: PlacedObject) {
   ctx.restore();
 }
 
-function drawObject(ctx: CanvasRenderingContext2D, o: PlacedObject, def?: PlantState) {
+function drawObject(ctx: CanvasRenderingContext2D, o: PlacedObject, def?: PlantDef) {
   const type = o.speciesId && PLANT_DRAW_TYPE[o.speciesId] ? PLANT_DRAW_TYPE[o.speciesId] : o.type;
   ctx.save();
   ctx.translate(o.x, o.y);

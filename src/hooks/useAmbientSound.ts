@@ -22,7 +22,6 @@ export function useAmbientSound() {
       return;
     }
 
-    let cancelled = false;
     const ctx = new AudioContext();
     const gain = ctx.createGain();
     gain.gain.value = volume;
@@ -60,8 +59,6 @@ export function useAmbientSound() {
 
     engineRef.current = { ctx, gain };
     return () => {
-      cancelled = true;
-      window.clearTimeout(ctx.close ? undefined : undefined);
       ctx.close().catch(() => undefined);
       engineRef.current = null;
     };

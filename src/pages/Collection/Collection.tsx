@@ -37,6 +37,8 @@ export default function Collection() {
   const waterPlant = useAppStore((s) => s.waterPlant);
   const plantSeed = useAppStore((s) => s.plantSeed);
 
+  const RANK: Record<Rarity, number> = { common: 0, rare: 1, legendary: 2 };
+
   const filtered = useMemo(() => {
     let list = PLANTS.filter((p) => {
       if (category !== "All" && p.category !== category) return false;
@@ -51,12 +53,6 @@ export default function Collection() {
     });
     return list;
   }, [query, category, sort, favoritesOnly, favorites]);
-
-  const RANK: Record<Rarity, number> = { common: 0, rare: 1, legendary: 2 };
-
-  const toggleFav = (id: string) => {
-    toggleFavorite(id);
-  };
 
   return (
     <div className="relative min-h-screen bg-forest-950 px-6 pb-32 pt-32">
@@ -93,14 +89,13 @@ export default function Collection() {
 
         <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((p, i) => (
-            <motion.button
+            <motion.div
               key={p.id}
-              type="button"
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: Math.min(i * 0.05, 0.3) }}
               onClick={() => setSelected(p)}
-              className="glass rounded-3xl p-5 text-left transition hover:border-emerald-300/40"
+              className="glass cursor-pointer rounded-3xl p-5 text-left transition hover:border-emerald-300/40"
             >
               <div className="relative h-40 overflow-hidden rounded-2xl bg-gradient-to-b from-forest-800 to-forest-950">
                 <PlantArt def={p} />

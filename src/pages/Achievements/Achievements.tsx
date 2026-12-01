@@ -16,7 +16,6 @@ const ICONS: Record<string, typeof Sprout> = {
 
 export default function Achievements() {
   const unlocked = useAppStore((s) => s.unlocked);
-  const plants = useAppStore((s) => s.plants);
   const plantedIds = useAppStore((s) => s.plantedIds);
   const stats = useAppStore((s) => s.stats);
   const unlock = useAppStore((s) => s.unlock);
