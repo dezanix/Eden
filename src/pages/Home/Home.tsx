@@ -83,15 +83,64 @@ function Hero() {
     });
   });
 
-  // Slow down scroll speed ONLY during the portal reveal before Hero text appears, then restore normal speed
+  // Smoothly slow down wheel speed ONLY during the portal reveal before Hero text appears, then restore normal speed
   useEffect(() => {
     if (!isTabletOrDesktop || shouldReduceMotion) return;
     const el = heroRunwayRef.current;
     if (!el) return;
 
+    let targetY = window.scrollY;
+    let currentY = window.scrollY;
+    let rafId = 0;
+    let lastTime = 0;
+    let glideActive = false;
+
+    const stopGlide = () => {
+      glideActive = false;
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      lastTime = 0;
+    };
+
+    const tick = (now: number) => {
+      if (!glideActive) {
+        rafId = 0;
+        return;
+      }
+      const dt = lastTime ? Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000)) : 1 / 60;
+      lastTime = now;
+
+      const runwayEnd = el.offsetTop + el.offsetHeight - window.innerHeight;
+      const revealY = runwayEnd * 0.64;
+
+      const diff = targetY - currentY;
+      if (Math.abs(diff) < 0.35) {
+        currentY = targetY;
+        window.scrollTo({ top: currentY, behavior: "instant" });
+        stopGlide();
+        return;
+      }
+
+      const ease = 1 - Math.exp(-dt * 14);
+      currentY += diff * ease;
+      window.scrollTo({ top: currentY, behavior: "instant" });
+
+      if (currentY >= revealY) {
+        scrollRevealedRef.current = true;
+        setScrollRevealed(true);
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey || e.deltaY === 0) return;
-      if (scrollRevealedRef.current) return;
+      if (scrollRevealedRef.current) {
+        stopGlide();
+        return;
+      }
 
       const runwayEnd = el.offsetTop + el.offsetHeight - window.innerHeight;
       if (runwayEnd <= 0) return;
@@ -104,16 +153,33 @@ function Hero() {
       const scrollingDownBeforeText = deltaPx > 0 && y < revealY;
       const scrollingUpBeforeText = deltaPx < 0 && y > 2 && y <= revealY;
 
-      if (!scrollingDownBeforeText && !scrollingUpBeforeText) return;
+      if (!scrollingDownBeforeText && !scrollingUpBeforeText) {
+        stopGlide();
+        return;
+      }
 
       e.preventDefault();
-      const dampedDelta = deltaPx * 0.45;
-      const nextY = Math.max(0, Math.min(runwayEnd, y + dampedDelta));
-      if (nextY >= revealY) {
-        scrollRevealedRef.current = true;
-        setScrollRevealed(true);
+      if (!glideActive) {
+        currentY = y;
+        targetY = y;
+        glideActive = true;
       }
-      window.scrollTo({ top: nextY, behavior: "auto" });
+
+      const dampedDelta = deltaPx * 0.54;
+      targetY = Math.max(0, Math.min(runwayEnd, targetY + dampedDelta));
+
+      if (!rafId) {
+        lastTime = 0;
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    const onExternalScroll = () => {
+      // If user drags scrollbar or presses arrow/page keys directly, sync target without fighting it
+      if (!glideActive) {
+        currentY = window.scrollY;
+        targetY = window.scrollY;
+      }
     };
 
     const initialRunwayEnd = el.offsetTop + el.offsetHeight - window.innerHeight;
@@ -123,7 +189,12 @@ function Hero() {
     }
 
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    window.addEventListener("scroll", onExternalScroll, { passive: true });
+    return () => {
+      stopGlide();
+      el.removeEventListener("wheel", onWheel);
+      window.removeEventListener("scroll", onExternalScroll);
+    };
   }, [isTabletOrDesktop, shouldReduceMotion]);
 
   // Mobile (< 768px) or reduced-motion users see the Hero copy immediately; Tablet/PC reveal at end of portal animation

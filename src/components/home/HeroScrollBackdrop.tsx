@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type MotionValue,
   useMotionValueEvent,
@@ -9,29 +9,38 @@ import {
 const TOTAL_FRAMES = 149;
 const FRAME_BASE_PATH = "/hero%20section";
 
+type DecodedFrame = ImageBitmap | HTMLImageElement;
+
 function getFrameUrl(indexZeroBased: number): string {
   const num = Math.max(1, Math.min(TOTAL_FRAMES, indexZeroBased + 1));
   return `${FRAME_BASE_PATH}/frame-${String(num).padStart(4, "0")}.webp`;
 }
 
+function getFrameDimensions(frame: DecodedFrame): { width: number; height: number } {
+  if ("naturalWidth" in frame) {
+    return {
+      width: frame.naturalWidth || 768,
+      height: frame.naturalHeight || 443,
+    };
+  }
+  return {
+    width: frame.width || 768,
+    height: frame.height || 443,
+  };
+}
+
 function findNearestLoadedFrame(
-  frames: Array<HTMLImageElement | null>,
+  frames: Array<DecodedFrame | null>,
   targetIdx: number,
-): HTMLImageElement | null {
+): DecodedFrame | null {
   const exact = frames[targetIdx];
-  if (exact && exact.complete && exact.naturalWidth > 0) return exact;
+  if (exact) return exact;
 
   for (let delta = 1; delta < TOTAL_FRAMES; delta += 1) {
-    const right = targetIdx + delta;
-    if (right < TOTAL_FRAMES) {
-      const img = frames[right];
-      if (img && img.complete && img.naturalWidth > 0) return img;
-    }
     const left = targetIdx - delta;
-    if (left >= 0) {
-      const img = frames[left];
-      if (img && img.complete && img.naturalWidth > 0) return img;
-    }
+    if (left >= 0 && frames[left]) return frames[left];
+    const right = targetIdx + delta;
+    if (right < TOTAL_FRAMES && frames[right]) return frames[right];
   }
   return null;
 }
@@ -52,16 +61,20 @@ export default function HeroScrollBackdrop({
   const [canvasActive, setCanvasActive] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const framesRef = useRef<Array<HTMLImageElement | null>>(
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
+  const framesRef = useRef<Array<DecodedFrame | null>>(
     Array.from({ length: TOTAL_FRAMES }, () => null),
   );
   const currentFrameRef = useRef<number>(0);
+  const latestProgressRef = useRef<number>(0);
+  const drawRafRef = useRef<number | null>(null);
+  const lastDrawnKeyRef = useRef<string>("");
 
-  // Gentle, weighty spring keeps scroll-scrubbing silky and unhurried
+  // Responsive, silky spring keeps frame scrubbing fluid without rubber-band lag
   const smoothProgress = useSpring(progress, {
-    stiffness: 48,
-    damping: 20,
-    mass: 1.15,
+    stiffness: 150,
+    damping: 26,
+    mass: 0.45,
     restDelta: 0.0004,
   });
 
@@ -75,58 +88,97 @@ export default function HeroScrollBackdrop({
     return () => mq.removeEventListener("change", sync);
   }, []);
 
-  // Draw the requested frame index onto the DPR-scaled cover canvas
-  const drawFrame = (frameIndex: number, zoomBoost = 0) => {
+  const drawFrameNow = useCallback((frameIndex: number, zoomBoost = 0, force = false) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
+    const ctx = ctxRef.current ?? canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
-
-    const img = findNearestLoadedFrame(framesRef.current, frameIndex);
-    if (!img) return;
+    ctxRef.current = ctx;
 
     const cw = canvas.width;
     const ch = canvas.height;
     if (cw === 0 || ch === 0) return;
 
-    const iw = img.naturalWidth || 768;
-    const ih = img.naturalHeight || 443;
+    const quantizedZoom = Math.round(zoomBoost * 2000);
+    const drawKey = `${frameIndex}|${quantizedZoom}|${cw}x${ch}`;
+    if (!force && drawKey === lastDrawnKeyRef.current) return;
+
+    const frame = findNearestLoadedFrame(framesRef.current, frameIndex);
+    if (!frame) return;
+
+    const { width: iw, height: ih } = getFrameDimensions(frame);
     const scale = Math.max(cw / iw, ch / ih) * (1 + zoomBoost);
     const dw = iw * scale;
     const dh = ih * scale;
     const dx = (cw - dw) * 0.5;
     const dy = (ch - dh) * 0.5;
 
-    ctx.clearRect(0, 0, cw, ch);
-    ctx.drawImage(img, dx, dy, dw, dh);
-  };
+    ctx.drawImage(frame, dx, dy, dw, dh);
+    lastDrawnKeyRef.current = drawKey;
+  }, []);
 
-  // Load poster frame immediately; stream full 149-frame sequence on first scroll/interaction
+  const scheduleDraw = useCallback(
+    (force = false) => {
+      if (force) lastDrawnKeyRef.current = "";
+      if (drawRafRef.current !== null) return;
+      drawRafRef.current = window.requestAnimationFrame(() => {
+        drawRafRef.current = null;
+        const idx = currentFrameRef.current;
+        const zoom = latestProgressRef.current * 0.045;
+        drawFrameNow(idx, zoom, force);
+      });
+    },
+    [drawFrameNow],
+  );
+
+  // Pre-decode frames off critical paint path so scrolling plays at steady 60/120fps
   useEffect(() => {
     if (!isTabletOrDesktop) return;
 
     let cancelled = false;
     let startedSequence = false;
+    let idleTimerId: number | null = null;
+    const bitmapsToClose: ImageBitmap[] = [];
 
     const loadSingleFrame = (idx: number) =>
       new Promise<void>((resolve) => {
-        if (framesRef.current[idx]) {
+        if (framesRef.current[idx] || cancelled) {
           resolve();
           return;
         }
         const img = new Image();
         img.decoding = "async";
-        img.onload = () => {
+        img.onload = async () => {
           if (cancelled) {
             resolve();
             return;
           }
-          framesRef.current[idx] = img;
-          if (currentFrameRef.current > 0) {
-            drawFrame(
-              currentFrameRef.current,
-              shouldReduceMotion ? 0 : (currentFrameRef.current / (TOTAL_FRAMES - 1)) * 0.045,
-            );
+          try {
+            if (typeof createImageBitmap === "function") {
+              const bitmap = await createImageBitmap(img);
+              if (cancelled) {
+                bitmap.close();
+                resolve();
+                return;
+              }
+              bitmapsToClose.push(bitmap);
+              framesRef.current[idx] = bitmap;
+            } else {
+              if (typeof img.decode === "function") {
+                await img.decode().catch(() => {});
+              }
+              if (cancelled) {
+                resolve();
+                return;
+              }
+              framesRef.current[idx] = img;
+            }
+          } catch {
+            framesRef.current[idx] = img;
+          }
+
+          if (!cancelled && currentFrameRef.current > 0 && Math.abs(currentFrameRef.current - idx) <= 3) {
+            scheduleDraw(true);
           }
           resolve();
         };
@@ -139,49 +191,54 @@ export default function HeroScrollBackdrop({
       void loadSingleFrame(148);
       return () => {
         cancelled = true;
+        for (const bmp of bitmapsToClose) bmp.close();
       };
     }
 
     const yieldFrame = () =>
       new Promise<void>((resolve) => {
-        const w = window as Window & {
-          requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-        };
-        if (typeof w.requestIdleCallback === "function") {
-          w.requestIdleCallback(() => resolve(), { timeout: 60 });
-        } else {
-          window.setTimeout(resolve, 16);
-        }
+        window.setTimeout(resolve, 10);
       });
 
     const startBackgroundSequence = async () => {
       if (startedSequence || cancelled) return;
       startedSequence = true;
 
-      const keyframes: number[] = [];
-      const secondary: number[] = [];
-      for (let i = 1; i < TOTAL_FRAMES; i += 1) {
-        if (i % 3 === 0 || i === TOTAL_FRAMES - 1) keyframes.push(i);
-        else secondary.push(i);
+      // Load sparse jump anchors first so fast scrollbar drags still land cleanly
+      const anchors = new Set<number>();
+      for (let i = 15; i < TOTAL_FRAMES; i += 16) anchors.add(i);
+      anchors.add(TOTAL_FRAMES - 1);
+
+      // Fill early & sequential frames in forward order so scrub playback never skips every 2/3 frames
+      const ordered: number[] = [];
+      for (let i = 1; i <= 48; i += 1) {
+        if (!anchors.has(i)) ordered.push(i);
+      }
+      for (const anchor of anchors) ordered.push(anchor);
+      for (let i = 49; i < TOTAL_FRAMES - 1; i += 1) {
+        if (!anchors.has(i)) ordered.push(i);
       }
 
-      const loadInBatches = async (indices: number[], batchSize: number, idleYield: boolean) => {
+      const loadInBatches = async (indices: number[], batchSize: number) => {
         for (let i = 0; i < indices.length; i += batchSize) {
           if (cancelled) return;
           const batch = indices.slice(i, i + batchSize);
           await Promise.all(batch.map((idx) => loadSingleFrame(idx)));
-          if (idleYield && !cancelled) await yieldFrame();
+          if (!cancelled) await yieldFrame();
         }
       };
 
-      await loadInBatches(keyframes, 6, true);
-      await loadInBatches(secondary, 4, true);
+      await loadInBatches(ordered, 8);
     };
 
-    // Poster frame 0 is preloaded in index.html; attach to framesRef for seamless fallback
+    // Poster frame 0 is preloaded in index.html; decode into bitmap right away
     void loadSingleFrame(0);
 
     const triggerSequence = () => {
+      if (idleTimerId !== null) {
+        window.clearTimeout(idleTimerId);
+        idleTimerId = null;
+      }
       void startBackgroundSequence();
     };
     const onKeyIntent = (e: KeyboardEvent) => {
@@ -190,30 +247,42 @@ export default function HeroScrollBackdrop({
       }
     };
 
+    window.addEventListener("pointermove", triggerSequence, { passive: true, once: true });
     window.addEventListener("scroll", triggerSequence, { passive: true, once: true });
     window.addEventListener("wheel", triggerSequence, { passive: true, once: true });
     window.addEventListener("touchstart", triggerSequence, { passive: true, once: true });
     window.addEventListener("keydown", onKeyIntent, { passive: true });
 
-    // If user is already scrolled down on reload, stream immediately
+    // Start gently warming frames after initial paint settles so scroll is instant even before pointer move
+    idleTimerId = window.setTimeout(triggerSequence, 1100);
+
     if (window.scrollY > 10) {
       triggerSequence();
     }
 
     return () => {
       cancelled = true;
+      if (idleTimerId !== null) window.clearTimeout(idleTimerId);
+      if (drawRafRef.current !== null) {
+        window.cancelAnimationFrame(drawRafRef.current);
+        drawRafRef.current = null;
+      }
+      window.removeEventListener("pointermove", triggerSequence);
       window.removeEventListener("scroll", triggerSequence);
       window.removeEventListener("wheel", triggerSequence);
       window.removeEventListener("touchstart", triggerSequence);
       window.removeEventListener("keydown", onKeyIntent);
+      for (const bmp of bitmapsToClose) bmp.close();
+      framesRef.current.fill(null);
     };
-  }, [isTabletOrDesktop, shouldReduceMotion]);
+  }, [isTabletOrDesktop, shouldReduceMotion, scheduleDraw]);
 
   // Keep canvas crisp across tablet/desktop window resizes
   useEffect(() => {
     if (!isTabletOrDesktop || shouldReduceMotion) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
+    ctxRef.current = canvas.getContext("2d", { alpha: false });
 
     const resizeCanvas = () => {
       const parent = canvas.parentElement;
@@ -226,9 +295,10 @@ export default function HeroScrollBackdrop({
         canvas.height = nextH;
       }
       if (currentFrameRef.current > 0) {
-        drawFrame(
+        drawFrameNow(
           currentFrameRef.current,
-          (currentFrameRef.current / (TOTAL_FRAMES - 1)) * 0.045,
+          latestProgressRef.current * 0.045,
+          true,
         );
       }
     };
@@ -237,12 +307,13 @@ export default function HeroScrollBackdrop({
     const ro = new ResizeObserver(resizeCanvas);
     if (canvas.parentElement) ro.observe(canvas.parentElement);
     return () => ro.disconnect();
-  }, [isTabletOrDesktop, shouldReduceMotion]);
+  }, [isTabletOrDesktop, shouldReduceMotion, drawFrameNow]);
 
-  // Map 0 -> 0.78 scroll progress across all 149 frames; keep poster <img> active at rest for fast LCP
+  // Map 0 -> 0.78 scroll progress across all 149 pre-decoded frames using single coalesced rAF
   useMotionValueEvent(smoothProgress, "change", (latest) => {
     if (!isTabletOrDesktop || shouldReduceMotion) return;
     const clamped = Math.max(0, Math.min(1, latest));
+    latestProgressRef.current = clamped;
     const frameProgress = Math.min(1, clamped / 0.78);
     const nextIdx = Math.round(frameProgress * (TOTAL_FRAMES - 1));
     currentFrameRef.current = nextIdx;
@@ -254,9 +325,7 @@ export default function HeroScrollBackdrop({
     }
 
     if (nextIdx > 0) {
-      window.requestAnimationFrame(() => {
-        drawFrame(nextIdx, clamped * 0.045);
-      });
+      scheduleDraw();
     }
   });
 
@@ -280,7 +349,7 @@ export default function HeroScrollBackdrop({
         }`}
       />
 
-      {/* High-FPS 149-frame scroll-driven canvas activates as soon as portal scrolling begins */}
+      {/* High-FPS 149-frame pre-decoded canvas activates seamlessly as portal scrolling begins */}
       {!shouldReduceMotion ? (
         <canvas
           ref={canvasRef}
