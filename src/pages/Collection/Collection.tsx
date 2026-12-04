@@ -214,8 +214,8 @@ export default function Collection() {
   const shouldReduceMotion = useReducedMotion();
 
   const [overview, setOverview] = useState<WorldFloraOverviewResponse | null>(null);
-  const illustratedDivisions = overview?.scopes.illustrated.divisions ?? DEFAULT_ILLUSTRATED_DIVISIONS;
-  const registryDivisions = overview?.scopes.registry.divisions ?? DEFAULT_REGISTRY_DIVISIONS;
+  const illustratedDivisions = overview?.scopes?.illustrated?.divisions ?? DEFAULT_ILLUSTRATED_DIVISIONS;
+  const registryDivisions = overview?.scopes?.registry?.divisions ?? DEFAULT_REGISTRY_DIVISIONS;
 
   const scope = parseValidScope(searchParams.get("scope"));
   const urlQuery = (searchParams.get("q") ?? "").trim();
@@ -388,7 +388,13 @@ export default function Collection() {
     edenLibraryApi
       .getWorldOverview()
       .then((res) => {
-        if (active) setOverview(res);
+        if (
+          active &&
+          res?.scopes?.illustrated?.divisions &&
+          res?.scopes?.registry?.divisions
+        ) {
+          setOverview(res);
+        }
       })
       .catch(() => {
         // Fallback silently to default division metrics
@@ -515,6 +521,9 @@ export default function Collection() {
       })
       .then((res) => {
         if (!active) return;
+        if (!res || !Array.isArray(res.items)) {
+          throw new Error("Invalid archive response");
+        }
         setWorldState({
           key: queryKey,
           items: res.items,
@@ -527,16 +536,28 @@ export default function Collection() {
         });
         setIsFetchingPage(false);
       })
-      .catch((err) => {
+      .catch(() => {
         if (!active) return;
+        const local = queryBotanicalLibrary({
+          q: urlQuery,
+          trait: trait !== "all" ? trait : undefined,
+          sort,
+          page,
+          limit: PAGE_SIZE,
+        });
+        setWorldState({
+          key: queryKey,
+          items: local.items.map(mapCuratedToCatalogItem),
+          total: local.total,
+          browsableTotal: local.total,
+          page: local.page,
+          totalPages: local.totalPages,
+          browsableTotalPages: local.totalPages,
+          notice:
+            "Showing curated local flora monographs — the live 480,000+ species registry and AI photo search require deploying the Node.js backend.",
+        });
         setIsFetchingPage(false);
-        if (scope !== "curated") {
-          setFetchError(
-            err instanceof Error
-              ? err.message
-              : "Global biodiversity archive is temporarily unavailable.",
-          );
-        }
+        setFetchError(null);
       });
 
     return () => {

@@ -21,11 +21,22 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     },
   });
 
-  const payload = await res.json().catch(() => ({}));
+  const contentType = res.headers.get("content-type") ?? "";
+  const isJson = contentType.toLowerCase().includes("application/json");
+  const payload = isJson ? await res.json().catch(() => null) : null;
+
   if (!res.ok) {
-    const message = payload?.error?.message || `Request failed (${res.status})`;
+    const message =
+      (payload && typeof payload === "object" && "error" in payload
+        ? (payload as { error?: { message?: string } }).error?.message
+        : undefined) || `Request failed (${res.status})`;
     throw new Error(message);
   }
+
+  if (!isJson || !payload || typeof payload !== "object") {
+    throw new Error("EDEN backend API is unavailable in static hosting mode.");
+  }
+
   return payload as T;
 }
 
