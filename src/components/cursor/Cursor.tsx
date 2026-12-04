@@ -403,41 +403,78 @@ export default function Cursor() {
         aria-hidden
       >
         <svg
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
+          width="28"
+          height="28"
+          viewBox="0 0 28 28"
           fill="none"
-          className="drop-shadow-[0_2px_6px_rgba(6,20,16,0.55)]"
+          className="drop-shadow-[0_2px_6px_rgba(6,20,16,0.65)]"
         >
           <defs>
-            <linearGradient id="eden-pointer-grad" x1="2" y1="2" x2="20" y2="20" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#f5f3e9" />
-              <stop offset="32%" stopColor="#8fb89b" />
-              <stop offset="100%" stopColor="#176b4d" />
+            <linearGradient id="eden-twig-grad" x1="2" y1="2" x2="21" y2="21" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#f2e6cf" />
+              <stop offset="28%" stopColor="#b99364" />
+              <stop offset="70%" stopColor="#7c5736" />
+              <stop offset="100%" stopColor="#4f351e" />
+            </linearGradient>
+            <linearGradient id="eden-leaf-upper" x1="9" y1="9" x2="20" y2="3" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#2f7150" />
+              <stop offset="55%" stopColor="#65b884" />
+              <stop offset="100%" stopColor="#d7e8d5" />
+            </linearGradient>
+            <linearGradient id="eden-leaf-lower" x1="13" y1="14" x2="6" y2="23" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#1f5c3f" />
+              <stop offset="60%" stopColor="#57a376" />
+              <stop offset="100%" stopColor="#b9d4c0" />
             </linearGradient>
           </defs>
-          {/* Ergonomic diagonally tilted botanical pointer silhouette with sharp tip at (2,2) */}
+
+          {/* Upper small leaf sprouting along the right side of the twig */}
           <path
-            d="M2.2 2.2 L19.8 9.6 L12.4 12.1 L9.7 19.6 Z"
-            fill="url(#eden-pointer-grad)"
-            stroke="#f5f3e9"
-            strokeWidth="1.25"
+            d="M10.2 9.4 C11.4 5.2, 16.2 3.3, 20.4 4.1 C19.2 8.1, 15.1 10.6, 10.2 9.4 Z"
+            fill="url(#eden-leaf-upper)"
+            stroke="rgba(245,243,233,0.72)"
+            strokeWidth="0.85"
             strokeLinejoin="round"
           />
-          {/* Subtle leaf midrib vein along pointer spine */}
           <path
-            d="M3.4 3.4 L12.2 12.0"
-            stroke="rgba(255,255,255,0.72)"
-            strokeWidth="0.95"
+            d="M10.8 9.0 C13.5 7.4, 16.3 5.9, 18.8 4.9"
+            stroke="rgba(245,243,233,0.65)"
+            strokeWidth="0.65"
             strokeLinecap="round"
           />
-          {/* Delicate botanical petiole accent */}
+
+          {/* Lower smaller leaf sprouting along the left side of the twig */}
           <path
-            d="M12.4 12.1 L15.6 15.6"
-            stroke="#c7b77a"
-            strokeWidth="1.2"
+            d="M14.1 14.3 C9.9 14.9, 6.8 18.2, 6.6 22.1 C10.6 21.8, 14.0 18.8, 14.1 14.3 Z"
+            fill="url(#eden-leaf-lower)"
+            stroke="rgba(245,243,233,0.68)"
+            strokeWidth="0.85"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M13.6 14.9 C11.4 17.1, 9.5 19.0, 7.8 20.9"
+            stroke="rgba(245,243,233,0.58)"
+            strokeWidth="0.6"
             strokeLinecap="round"
           />
+
+          {/* Organic tapered wooden tree stick with pointer tip precisely at (2, 2) */}
+          <path
+            d="M2.2 2.2 C5.6 5.0, 9.2 8.2, 12.6 11.7 C15.2 14.3, 18.0 17.5, 20.8 21.0 C21.4 21.7, 20.6 22.8, 19.7 22.2 C16.6 19.2, 13.8 16.0, 11.1 13.0 C7.8 9.4, 4.9 6.0, 2.2 2.2 Z"
+            fill="url(#eden-twig-grad)"
+            stroke="#f5f3e9"
+            strokeWidth="0.9"
+            strokeLinejoin="round"
+          />
+
+          {/* Delicate bark highlight & tiny golden node bud */}
+          <path
+            d="M4.2 4.3 C7.8 7.5, 11.6 11.3, 15.8 16.1"
+            stroke="rgba(255,248,231,0.52)"
+            strokeWidth="0.7"
+            strokeLinecap="round"
+          />
+          <circle cx="10.2" cy="9.5" r="1.05" fill="#e7d294" />
         </svg>
       </div>
     </>

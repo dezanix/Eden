@@ -1,7 +1,6 @@
 import { NavLink } from "react-router-dom";
-import { Compass, Flower2, Gamepad2, Leaf, Moon, Sun } from "lucide-react";
+import { Compass, Flower2, Gamepad2, Leaf } from "lucide-react";
 import WeatherControls from "../weather/WeatherControls";
-import { useAppStore } from "../../store/useAppStore";
 
 const LINKS = [
   { to: "/", label: "Explore", shortLabel: "Explore", icon: Compass, end: true },
@@ -10,9 +9,6 @@ const LINKS = [
 ];
 
 export default function Nav() {
-  const theme = useAppStore((s) => s.theme);
-  const setTheme = useAppStore((s) => s.setTheme);
-
   return (
     <>
       <header className="glass-dark fixed inset-x-0 top-0 z-50 border-b border-emerald-300/15 shadow-[0_10px_30px_-18px_rgba(0,0,0,0.65)]">
@@ -45,14 +41,6 @@ export default function Nav() {
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <WeatherControls />
-            <button
-              type="button"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-forest-100/85 transition hover:bg-white/10"
-            >
-              {theme === "dark" ? <Sun className="h-4 w-4 text-gold" /> : <Moon className="h-4 w-4" />}
-            </button>
           </div>
         </div>
       </header>

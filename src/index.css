@@ -338,7 +338,8 @@ body {
   body,
   a,
   button,
-  [role="button"] {
+  [role="button"],
+  .cursor-pointer {
     cursor: none;
   }
   input,
