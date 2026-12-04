@@ -10,20 +10,57 @@ import type {
   WorldFloraQueryResult,
   WorldFloraSpeciesDetail,
 } from "../data/encyclopedia/index";
+import {
+  getBrowserWorldSpeciesById,
+  queryBrowserWorldFlora,
+  searchBrowserPlantsByImage,
+  suggestBrowserPlants,
+} from "./browserWorldFlora";
+
+let staticHostingMode = false;
+
+export function isStaticHostingMode(): boolean {
+  return staticHostingMode;
+}
+
+class StaticApiUnavailableError extends Error {
+  constructor(message = "EDEN backend API is unavailable in static hosting mode.") {
+    super(message);
+    this.name = "StaticApiUnavailableError";
+  }
+}
+
+function isStaticFallbackTrigger(err: unknown): boolean {
+  return (
+    staticHostingMode ||
+    err instanceof StaticApiUnavailableError ||
+    err instanceof TypeError
+  );
+}
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      "X-Requested-With": "XMLHttpRequest",
-      ...(init.headers as Record<string, string> | undefined),
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "XMLHttpRequest",
+        ...(init.headers as Record<string, string> | undefined),
+      },
+    });
+  } catch {
+    throw new StaticApiUnavailableError("Unable to reach EDEN backend API.");
+  }
 
   const contentType = res.headers.get("content-type") ?? "";
   const isJson = contentType.toLowerCase().includes("application/json");
   const payload = isJson ? await res.json().catch(() => null) : null;
+
+  if (!isJson && (res.ok || res.status === 404 || res.status === 405 || res.status >= 500)) {
+    staticHostingMode = true;
+    throw new StaticApiUnavailableError();
+  }
 
   if (!res.ok) {
     const message =
@@ -33,10 +70,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new Error(message);
   }
 
-  if (!isJson || !payload || typeof payload !== "object") {
-    throw new Error("EDEN backend API is unavailable in static hosting mode.");
+  if (!payload || typeof payload !== "object") {
+    staticHostingMode = true;
+    throw new StaticApiUnavailableError();
   }
 
+  staticHostingMode = false;
   return payload as T;
 }
 
@@ -94,15 +133,40 @@ export interface VisualSearchResponse {
 
 export const edenLibraryApi = {
   getCategories: () => request<LibraryCategoriesResponse>("/api/library/categories"),
-  suggestPlants: (q: string, limit = 8) =>
-    request<{ suggestions: BotanicalSuggestion[] }>(
-      `/api/library/suggest?q=${encodeURIComponent(q)}&limit=${limit}`,
-    ),
-  searchByImage: (imageDataUrl: string) =>
-    request<VisualSearchResponse>("/api/library/search-by-image", {
-      method: "POST",
-      body: JSON.stringify({ imageDataUrl }),
-    }),
+
+  suggestPlants: async (q: string, limit = 8): Promise<{ suggestions: BotanicalSuggestion[] }> => {
+    if (staticHostingMode) {
+      return { suggestions: await suggestBrowserPlants(q, limit) };
+    }
+    try {
+      return await request<{ suggestions: BotanicalSuggestion[] }>(
+        `/api/library/suggest?q=${encodeURIComponent(q)}&limit=${limit}`,
+      );
+    } catch (err) {
+      if (isStaticFallbackTrigger(err)) {
+        return { suggestions: await suggestBrowserPlants(q, limit) };
+      }
+      throw err;
+    }
+  },
+
+  searchByImage: async (imageDataUrl: string): Promise<VisualSearchResponse> => {
+    if (staticHostingMode) {
+      return searchBrowserPlantsByImage(imageDataUrl);
+    }
+    try {
+      return await request<VisualSearchResponse>("/api/library/search-by-image", {
+        method: "POST",
+        body: JSON.stringify({ imageDataUrl }),
+      });
+    } catch (err) {
+      if (isStaticFallbackTrigger(err)) {
+        return searchBrowserPlantsByImage(imageDataUrl);
+      }
+      throw err;
+    }
+  },
+
   getPlants: (params: {
     q?: string;
     category?: string;
@@ -125,11 +189,13 @@ export const edenLibraryApi = {
     const qs = sp.toString();
     return request<LibraryQueryResult>(`/api/library/plants${qs ? `?${qs}` : ""}`);
   },
+
   getPlantById: (id: string) =>
     request<{ plant: EnrichedBotanicalSpecies }>(`/api/library/plants/${encodeURIComponent(id)}`),
 
   getWorldOverview: () => request<WorldFloraOverviewResponse>("/api/library/world/overview"),
-  getWorldPlants: (params: {
+
+  getWorldPlants: async (params: {
     scope: GlobalArchiveScope;
     division?: string;
     trait?: string;
@@ -139,7 +205,22 @@ export const edenLibraryApi = {
     limit?: number;
     favoritesOnly?: boolean;
     favorites?: string[];
-  }) => {
+  }): Promise<WorldFloraQueryResult> => {
+    const runBrowserDirect = () =>
+      queryBrowserWorldFlora({
+        scope: params.scope,
+        division: params.division ?? "all",
+        trait: params.trait,
+        q: params.q ?? "",
+        sort: params.sort,
+        page: params.page ?? 1,
+        limit: params.limit ?? 24,
+      });
+
+    if (staticHostingMode) {
+      return runBrowserDirect();
+    }
+
     const sp = new URLSearchParams();
     sp.set("scope", params.scope);
     if (params.division && params.division !== "all") sp.set("division", params.division);
@@ -150,8 +231,37 @@ export const edenLibraryApi = {
     if (params.limit) sp.set("limit", String(params.limit));
     if (params.favoritesOnly) sp.set("favoritesOnly", "1");
     if (params.favorites && params.favorites.length > 0) sp.set("favorites", params.favorites.join(","));
-    return request<WorldFloraQueryResult>(`/api/library/world/plants?${sp.toString()}`);
+
+    try {
+      return await request<WorldFloraQueryResult>(`/api/library/world/plants?${sp.toString()}`);
+    } catch (err) {
+      if (isStaticFallbackTrigger(err)) {
+        return runBrowserDirect();
+      }
+      throw err;
+    }
   },
-  getWorldSpeciesById: (id: string) =>
-    request<{ species: WorldFloraSpeciesDetail }>(`/api/library/world/species/${encodeURIComponent(id)}`),
+
+  getWorldSpeciesById: async (id: string): Promise<{ species: WorldFloraSpeciesDetail }> => {
+    const runBrowserDirect = async () => {
+      const species = await getBrowserWorldSpeciesById(id);
+      if (!species) throw new Error("Botanical species not found.");
+      return { species };
+    };
+
+    if (staticHostingMode) {
+      return runBrowserDirect();
+    }
+
+    try {
+      return await request<{ species: WorldFloraSpeciesDetail }>(
+        `/api/library/world/species/${encodeURIComponent(id)}`,
+      );
+    } catch (err) {
+      if (isStaticFallbackTrigger(err)) {
+        return runBrowserDirect();
+      }
+      throw err;
+    }
+  },
 };

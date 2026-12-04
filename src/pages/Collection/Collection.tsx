@@ -16,7 +16,10 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { BotanicalImageWithFallback } from "../../components/collection/BotanicalImageWithFallback";
+import {
+  BotanicalImageWithFallback,
+  buildOptimizedImageUrl,
+} from "../../components/collection/BotanicalImageWithFallback";
 import { Pagination } from "../../components/collection/Pagination";
 import {
   BOTANICAL_ENCYCLOPEDIA,
@@ -1010,8 +1013,14 @@ export default function Collection() {
                             <div className="flex min-w-0 items-center gap-3">
                               {sug.thumbUrl ? (
                                 <img
-                                  src={`/api/library/image?url=${encodeURIComponent(sug.thumbUrl)}&w=360&fmt=webp`}
+                                  src={buildOptimizedImageUrl(sug.thumbUrl, 360)}
                                   alt={sug.commonName}
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => {
+                                    if (sug.thumbUrl && e.currentTarget.src !== sug.thumbUrl) {
+                                      e.currentTarget.src = sug.thumbUrl;
+                                    }
+                                  }}
                                   className="h-9 w-9 shrink-0 rounded-lg object-cover bg-forest-900"
                                 />
                               ) : (

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Leaf } from "lucide-react";
+import { isStaticHostingMode } from "../../services/api";
 
 export type OptimizedImageWidth = 32 | 360 | 480 | 640 | 960 | 1400;
 
@@ -50,12 +51,12 @@ export function buildOptimizedImageUrl(src: string, width: OptimizedImageWidth):
   if (isDirectCdnImageUrl(src)) {
     return adaptCdnWidthUrl(src, width);
   }
-  if (!isWikimediaImageUrl(src)) return src;
+  if (!isWikimediaImageUrl(src) || isStaticHostingMode()) return src;
   return `/api/library/image?url=${encodeURIComponent(src)}&w=${width}&fmt=webp`;
 }
 
 export function buildOptimizedSrcSet(src: string, widths: OptimizedImageWidth[]): string | undefined {
-  if (!isWikimediaImageUrl(src)) return undefined;
+  if (!isWikimediaImageUrl(src) || isStaticHostingMode()) return undefined;
   return widths.map((w) => `${buildOptimizedImageUrl(src, w)} ${w}w`).join(", ");
 }
 
