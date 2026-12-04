@@ -108,11 +108,12 @@ function negotiateFormat(fmtParam: unknown, acceptHeader: string | undefined, wi
   if (fmtParam === "webp" || fmtParam === "jpeg" || fmtParam === "avif") {
     return fmtParam;
   }
-  // Tiny blur placeholders compress smallest and fastest as WebP
+  // Prefer fast WebP encoding (20-50x faster than software AVIF) unless caller explicitly asks for AVIF
   if (width <= 32) return "webp";
   const accept = (acceptHeader ?? "").toLowerCase();
-  if (accept.includes("image/avif")) return "avif";
-  if (accept.includes("image/webp")) return "webp";
+  if (accept.includes("image/webp") || accept.includes("image/avif") || accept === "*/*") {
+    return "webp";
+  }
   return "jpeg";
 }
 
@@ -256,20 +257,19 @@ let warmupStarted = false;
 function schedulePageOneWarmup() {
   if (warmupStarted || process.env.VITEST) return;
   warmupStarted = true;
-  const firstTwelveUrls = BOTANICAL_ENCYCLOPEDIA.slice(0, 12)
+  const firstPageUrls = BOTANICAL_ENCYCLOPEDIA.slice(0, 24)
     .map((s) => s.images[0]?.thumbUrl || s.images[0]?.url)
     .filter((u): u is string => Boolean(u));
 
   const run = async () => {
-    const concurrency = 3;
+    const concurrency = 4;
     let index = 0;
     const workers = Array.from({ length: concurrency }, async () => {
-      while (index < firstTwelveUrls.length) {
-        const current = firstTwelveUrls[index++];
+      while (index < firstPageUrls.length) {
+        const current = firstPageUrls[index++];
         const validated = validateAllowedWikimediaUrl(current);
         if (!validated) continue;
         try {
-          await getOptimizedImage(validated, 32, "webp");
           await getOptimizedImage(validated, 480, "webp");
         } catch {
           // Best-effort cache warm-up; ignore transient network errors
@@ -281,7 +281,7 @@ function schedulePageOneWarmup() {
 
   setTimeout(() => {
     void run();
-  }, 800).unref?.();
+  }, 1500).unref?.();
 }
 
 const mediaRateLimiter = createRateLimiter({

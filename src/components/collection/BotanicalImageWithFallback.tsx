@@ -3,28 +3,55 @@ import { Leaf } from "lucide-react";
 
 export type OptimizedImageWidth = 32 | 360 | 480 | 640 | 960 | 1400;
 
-const ALLOWED_IMAGE_HOSTS = new Set([
-  "upload.wikimedia.org",
-  "thumb.wikimedia.org",
+const DIRECT_CDN_HOSTS = new Set([
   "inaturalist-open-data.s3.amazonaws.com",
   "static.inaturalist.org",
 ]);
+
+const WIKIMEDIA_PROXY_HOSTS = new Set([
+  "upload.wikimedia.org",
+  "thumb.wikimedia.org",
+]);
+
 const loadedUrlCache = new Set<string>();
 const preloadedCache = new Set<string>();
 
-export function isWikimediaImageUrl(src?: string): src is string {
+export function isDirectCdnImageUrl(src?: string): src is string {
   if (!src) return false;
   try {
     const parsed = new URL(src);
-    return parsed.protocol === "https:" && ALLOWED_IMAGE_HOSTS.has(parsed.hostname.toLowerCase());
+    return parsed.protocol === "https:" && DIRECT_CDN_HOSTS.has(parsed.hostname.toLowerCase());
   } catch {
     return false;
   }
 }
 
+export function isWikimediaImageUrl(src?: string): src is string {
+  if (!src) return false;
+  try {
+    const parsed = new URL(src);
+    return parsed.protocol === "https:" && WIKIMEDIA_PROXY_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+function adaptCdnWidthUrl(src: string, width: OptimizedImageWidth): string {
+  if (width <= 640) {
+    return src.replace(/\/(original|large)\.(jpg|jpeg|png|webp)$/i, "/medium.$2");
+  }
+  if (width <= 960) {
+    return src.replace(/\/original\.(jpg|jpeg|png|webp)$/i, "/large.$2");
+  }
+  return src;
+}
+
 export function buildOptimizedImageUrl(src: string, width: OptimizedImageWidth): string {
+  if (isDirectCdnImageUrl(src)) {
+    return adaptCdnWidthUrl(src, width);
+  }
   if (!isWikimediaImageUrl(src)) return src;
-  return `/api/library/image?url=${encodeURIComponent(src)}&w=${width}`;
+  return `/api/library/image?url=${encodeURIComponent(src)}&w=${width}&fmt=webp`;
 }
 
 export function buildOptimizedSrcSet(src: string, widths: OptimizedImageWidth[]): string | undefined {
@@ -71,31 +98,25 @@ export function BotanicalImageWithFallback({
   loading = "lazy",
   fetchPriority = "auto",
   sizes = "(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw",
-  widths = [360, 480, 640],
+  widths,
   defaultWidth = 480,
-  lqip = true,
   objectFit = "cover",
 }: BotanicalImageProps) {
-  const canOptimize = useMemo(() => isWikimediaImageUrl(src), [src]);
+  const canProxyWikimedia = useMemo(() => isWikimediaImageUrl(src), [src]);
   const primarySrc = useMemo(() => {
     if (!src) return "";
-    return canOptimize ? buildOptimizedImageUrl(src, defaultWidth) : src;
-  }, [src, canOptimize, defaultWidth]);
+    return buildOptimizedImageUrl(src, defaultWidth);
+  }, [src, defaultWidth]);
 
   const srcSet = useMemo(() => {
-    if (!src || !canOptimize) return undefined;
+    if (!src || !canProxyWikimedia || !widths || widths.length <= 1) return undefined;
     return buildOptimizedSrcSet(src, widths);
-  }, [src, canOptimize, widths]);
-
-  const lqipSrc = useMemo(() => {
-    if (!src || !canOptimize || !lqip) return undefined;
-    return buildOptimizedImageUrl(src, 32);
-  }, [src, canOptimize, lqip]);
+  }, [src, canProxyWikimedia, widths]);
 
   const [useDirectFallback, setUseDirectFallback] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  const effectiveSrc = useDirectFallback ? src ?? "" : primarySrc;
+  const effectiveSrc = useDirectFallback ? (src ?? "") : primarySrc;
   const effectiveSrcSet = useDirectFallback ? undefined : srcSet;
 
   const [loaded, setLoaded] = useState(() => Boolean(effectiveSrc && loadedUrlCache.has(effectiveSrc)));
@@ -118,7 +139,7 @@ export function BotanicalImageWithFallback({
         <div className="relative flex h-12 w-12 items-center justify-center rounded-full border border-emerald-300/25 bg-emerald-400/10">
           <Leaf className="h-6 w-6 text-emerald-200/80" />
         </div>
-        {(division || family) ? (
+        {division || family ? (
           <span className="mt-3 text-[10px] tracking-[0.2em] uppercase text-emerald-200/65">
             {[division, family].filter(Boolean).join(" · ")}
           </span>
@@ -133,23 +154,12 @@ export function BotanicalImageWithFallback({
 
   return (
     <div className={`relative h-full w-full overflow-hidden bg-forest-900 ${className}`}>
-      {/* Instant dominant-tone backdrop & blurred micro-preview while decoding */}
+      {/* Instant calm botanical shimmer while single WebP/CDN image streams in */}
       {!loaded ? (
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-[radial-gradient(circle_at_35%_30%,rgba(87,163,118,0.28),rgba(10,31,22,0.92))]"
-        >
-          {lqipSrc && !useDirectFallback ? (
-            <img
-              src={lqipSrc}
-              alt=""
-              aria-hidden="true"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="h-full w-full scale-110 object-cover opacity-85 blur-xl"
-            />
-          ) : null}
-        </div>
+          className="absolute inset-0 animate-pulse bg-[radial-gradient(circle_at_35%_30%,rgba(87,163,118,0.22),rgba(10,31,22,0.92))]"
+        />
       ) : null}
 
       <img
@@ -166,7 +176,7 @@ export function BotanicalImageWithFallback({
           setLoaded(true);
         }}
         onError={() => {
-          if (!useDirectFallback && canOptimize && src) {
+          if (!useDirectFallback && canProxyWikimedia && src) {
             setUseDirectFallback(true);
           } else {
             setFailed(true);
@@ -174,7 +184,7 @@ export function BotanicalImageWithFallback({
         }}
         className={`relative h-full w-full ${
           objectFit === "contain" ? "object-contain" : "object-cover"
-        } transition-opacity duration-300 ease-out ${loaded ? "opacity-100" : "opacity-0"} ${imgClassName}`}
+        } transition-opacity duration-200 ease-out ${loaded ? "opacity-100" : "opacity-0"} ${imgClassName}`}
       />
     </div>
   );

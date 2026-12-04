@@ -1259,7 +1259,6 @@ export default function Collection() {
                           scientificName={match.scientificName}
                           family={match.family}
                           division={match.division}
-                          widths={[360, 480, 640]}
                           defaultWidth={480}
                           sizes={bento.sizes}
                           imgClassName="transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"
@@ -1385,7 +1384,7 @@ export default function Collection() {
               const isBookmarked = favorites.includes(plant.id);
               const showToxicityNote =
                 plant.toxicitySeverity && plant.toxicitySeverity !== "Non-toxic";
-              const isAboveFold = idx < 4;
+              const isAboveFold = idx < 8;
               const bento = getBentoCardLayout(idx, items.length);
 
               return (
@@ -1447,8 +1446,7 @@ export default function Collection() {
                       division={plant.division}
                       loading={isAboveFold ? "eager" : "lazy"}
                       fetchPriority={isAboveFold ? "high" : "auto"}
-                      widths={[360, 480, 640]}
-                      defaultWidth={bento.isFeaturedWide ? 640 : 480}
+                      defaultWidth={480}
                       sizes={bento.sizes}
                       imgClassName="transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"
                     />

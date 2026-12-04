@@ -56,6 +56,7 @@ function Hero() {
       : false,
   );
   const [scrollRevealed, setScrollRevealed] = useState(false);
+  const scrollRevealedRef = useRef(false);
 
   const { scrollYProgress } = useScroll({
     target: heroRunwayRef,
@@ -76,13 +77,13 @@ function Hero() {
   useMotionValueEvent(scrollYProgress, "change", (latest) => {
     if (!isTabletOrDesktop || shouldReduceMotion) return;
     setScrollRevealed((prev) => {
-      if (!prev && latest >= 0.64) return true;
-      if (prev && latest < 0.52) return false;
-      return prev;
+      const next = prev ? latest >= 0.52 : latest >= 0.64;
+      scrollRevealedRef.current = next;
+      return next;
     });
   });
 
-  // Slow down mouse/trackpad scroll speed ONLY while traveling inside the Hero runway on Tablet & PC
+  // Slow down scroll speed ONLY during the portal reveal before Hero text appears, then restore normal speed
   useEffect(() => {
     if (!isTabletOrDesktop || shouldReduceMotion) return;
     const el = heroRunwayRef.current;
@@ -90,27 +91,34 @@ function Hero() {
 
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey || e.deltaY === 0) return;
+      if (scrollRevealedRef.current) return;
 
       const runwayEnd = el.offsetTop + el.offsetHeight - window.innerHeight;
       if (runwayEnd <= 0) return;
 
       const y = window.scrollY;
+      const revealY = runwayEnd * 0.64;
       const deltaPx =
         e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * window.innerHeight : e.deltaY;
 
-      const scrollingDownInsideHero = deltaPx > 0 && y < runwayEnd - 2;
-      const scrollingUpInsideHero = deltaPx < 0 && y > 2 && y <= runwayEnd + 2;
+      const scrollingDownBeforeText = deltaPx > 0 && y < revealY;
+      const scrollingUpBeforeText = deltaPx < 0 && y > 2 && y <= revealY;
 
-      if (!scrollingDownInsideHero && !scrollingUpInsideHero) return;
+      if (!scrollingDownBeforeText && !scrollingUpBeforeText) return;
 
       e.preventDefault();
       const dampedDelta = deltaPx * 0.45;
       const nextY = Math.max(0, Math.min(runwayEnd, y + dampedDelta));
+      if (nextY >= revealY) {
+        scrollRevealedRef.current = true;
+        setScrollRevealed(true);
+      }
       window.scrollTo({ top: nextY, behavior: "auto" });
     };
 
     const initialRunwayEnd = el.offsetTop + el.offsetHeight - window.innerHeight;
     if (initialRunwayEnd > 0 && window.scrollY / initialRunwayEnd >= 0.64) {
+      scrollRevealedRef.current = true;
       setScrollRevealed(true);
     }
 
