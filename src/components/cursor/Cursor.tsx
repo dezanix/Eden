@@ -216,11 +216,12 @@ export default function Cursor() {
         flowerTarget ||
           target?.closest?.("a, button, [role='button'], [data-cursor='pointer']"),
       );
+      const hiddenBySystem = textInputHover || Boolean(document.fullscreenElement);
       if (visible) {
-        leafEl.style.opacity = textInputHover ? "0" : "1";
-        auraEl.style.opacity = textInputHover ? "0" : "1";
+        leafEl.style.opacity = hiddenBySystem ? "0" : "1";
+        auraEl.style.opacity = hiddenBySystem ? "0" : "1";
       }
-      orbitEl.style.opacity = flowerHover && visible && !textInputHover ? "1" : "0";
+      orbitEl.style.opacity = flowerHover && visible && !hiddenBySystem ? "1" : "0";
     };
 
     const onDown = (e: MouseEvent) => {
@@ -323,6 +324,16 @@ export default function Cursor() {
       tiltOffset += (0 - tiltOffset) * Math.min(1, dt * 0.012);
       smoothX += (cursorX - smoothX) * Math.min(1, dt * 0.045);
       smoothY += (cursorY - smoothY) * Math.min(1, dt * 0.045);
+
+      const inFullscreen = Boolean(document.fullscreenElement);
+      if (inFullscreen && visible) {
+        leafEl.style.opacity = "0";
+        auraEl.style.opacity = "0";
+        orbitEl.style.opacity = "0";
+      } else if (!inFullscreen && visible && !textInputHover) {
+        leafEl.style.opacity = "1";
+        auraEl.style.opacity = "1";
+      }
 
       const scale = dragging ? 0.9 : hovering ? 1.12 : grabHover ? 0.96 : 1.0;
       const tilt = dragging ? tiltOffset - 7 : grabHover ? tiltOffset - 4 : tiltOffset;

@@ -84,7 +84,9 @@ export default function PlantsVsZombiesPage() {
   const [initError, setInitError] = useState<string | null>(null);
   const [sfxMuted, setSfxMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [pseudoFullscreen, setPseudoFullscreen] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const activeFullscreen = isFullscreen || pseudoFullscreen;
 
   const [conflictModal, setConflictModal] = useState<{
     uid: string;
@@ -367,8 +369,12 @@ export default function PlantsVsZombiesPage() {
         engine.togglePause();
         pushHud(engine.state);
       } else if (e.key === "Escape") {
-        engine.selectTool(null);
-        pushHud(engine.state);
+        if (engine.state.selectedCard !== null) {
+          engine.selectTool(null);
+          pushHud(engine.state);
+        } else if (pseudoFullscreen) {
+          setPseudoFullscreen(false);
+        }
       } else if (e.key === "s" || e.key === "S") {
         engine.selectTool("shovel");
         pushHud(engine.state);
@@ -384,16 +390,27 @@ export default function PlantsVsZombiesPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [conflictModal, initState, pushHud]);
+  }, [conflictModal, initState, pseudoFullscreen, pushHud]);
 
-  // Fullscreen state listener
+  // Fullscreen state listener + body scroll lock for pseudo-fullscreen fallback
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const fsActive = Boolean(document.fullscreenElement);
+      setIsFullscreen(fsActive);
+      if (fsActive) setPseudoFullscreen(false);
     };
     document.addEventListener("fullscreenchange", onFsChange);
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
+
+  useEffect(() => {
+    if (!pseudoFullscreen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [pseudoFullscreen]);
 
   const toCanvasCoords = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -445,14 +462,23 @@ export default function PlantsVsZombiesPage() {
   const toggleFullscreen = async () => {
     const el = arenaRef.current;
     if (!el) return;
+    if (pseudoFullscreen) {
+      setPseudoFullscreen(false);
+      return;
+    }
     try {
       if (!document.fullscreenElement) {
-        await el.requestFullscreen();
+        if (typeof el.requestFullscreen === "function") {
+          await el.requestFullscreen();
+        } else {
+          setPseudoFullscreen(true);
+        }
       } else {
         await document.exitFullscreen();
       }
     } catch {
-      showToast("Fullscreen is unavailable in this browser frame.", "warn");
+      // Fall back seamlessly to full-viewport mode when browser frame restricts Fullscreen API
+      setPseudoFullscreen((prev) => !prev);
     }
   };
 
@@ -517,12 +543,19 @@ export default function PlantsVsZombiesPage() {
     <div className="relative min-h-screen overflow-x-clip bg-forest-950 px-4 pb-28 pt-24 md:px-6">
       <div
         ref={arenaRef}
-        className={`mx-auto flex max-w-6xl flex-col gap-4 ${
-          isFullscreen ? "h-screen max-w-none justify-center bg-forest-950 p-4 md:p-6" : ""
-        }`}
+        data-pvz-fullscreen={activeFullscreen ? "true" : undefined}
+        className={
+          activeFullscreen
+            ? "fixed inset-0 z-[9400] flex h-[100dvh] w-screen max-w-none flex-col gap-2 overflow-hidden bg-forest-950 p-2.5 sm:p-3.5"
+            : "mx-auto flex max-w-6xl flex-col gap-4"
+        }
       >
         {/* Arena Header & Optional Cloud Save Controls */}
-        <div className="glass-dark flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
+        <div
+          className={`glass-dark flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl ${
+            activeFullscreen ? "px-3.5 py-2" : "gap-3 px-4 py-3"
+          }`}
+        >
           <div className="flex flex-wrap items-center gap-3">
             <Link
               to="/games"
@@ -619,16 +652,20 @@ export default function PlantsVsZombiesPage() {
             <button
               type="button"
               onClick={() => void toggleFullscreen()}
-              aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+              aria-label={activeFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
               className="flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-forest-100 transition hover:bg-white/10"
             >
-              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              {activeFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             </button>
           </div>
         </div>
 
         {/* Stage Selector & Live Game Action Controls */}
-        <div className="glass flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border-emerald-300/15 px-3.5 py-2">
+        <div
+          className={`glass flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl border-emerald-300/15 ${
+            activeFullscreen ? "px-3 py-1.5" : "gap-2.5 px-3.5 py-2"
+          }`}
+        >
           <div className="eden-scroll-strip flex max-w-full items-center gap-1.5 overflow-x-auto">
             {PVZ_LEVELS.map((lvl) => {
               const unlocked = Boolean(lvl.freePlay) || lvl.id <= saveData.highestUnlockedLevel;
@@ -724,8 +761,18 @@ export default function PlantsVsZombiesPage() {
         </div>
 
         {/* Seed Packet Tray & Shovel Tool */}
-        <div className="glass-dark flex flex-wrap items-center justify-between gap-2 rounded-2xl border-emerald-300/15 px-3 py-2">
-          <div className="flex flex-1 flex-wrap items-center gap-1.5">
+        <div
+          className={`glass-dark flex shrink-0 items-center justify-between gap-2 rounded-2xl border-emerald-300/15 ${
+            activeFullscreen ? "px-2.5 py-1.5" : "flex-wrap px-3 py-2"
+          }`}
+        >
+          <div
+            className={
+              activeFullscreen
+                ? "eden-scroll-strip flex flex-1 items-center gap-1.5 overflow-x-auto md:flex-wrap"
+                : "flex flex-1 flex-wrap items-center gap-1.5"
+            }
+          >
             <div className="mr-0.5 flex items-center gap-1.5 rounded-xl border border-amber-300/35 bg-amber-500/15 px-3 py-1.5 text-amber-100">
               <Sun className="h-4 w-4 text-amber-300" />
               <span className="font-mono text-base font-bold tabular-nums">{hud.sun}</span>
@@ -754,7 +801,7 @@ export default function PlantsVsZombiesPage() {
                       ? `${card.name} (${card.cost} Sun) — ${card.summary} [Key ${keyHint}]`
                       : `Unlocks at Stage ${card.unlockLevel} (Also free in Endless Mode)`
                   }
-                  className={`relative overflow-hidden rounded-xl border px-2.5 py-1.5 text-left transition ${
+                  className={`relative shrink-0 overflow-hidden rounded-xl border px-2.5 py-1.5 text-left transition ${
                     selected
                       ? "border-emerald-300 bg-emerald-600/40 ring-2 ring-emerald-300/50"
                       : ready
@@ -807,7 +854,14 @@ export default function PlantsVsZombiesPage() {
         </div>
 
         {/* Interactive Game Arena Canvas */}
-        <div className="relative overflow-hidden rounded-3xl border border-white/15 bg-forest-900 shadow-2xl">
+        <div
+          className={
+            activeFullscreen
+              ? "relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-2xl border border-white/15 bg-black/50 shadow-2xl"
+              : "relative overflow-hidden rounded-3xl border border-white/15 bg-forest-900 shadow-2xl"
+          }
+          style={activeFullscreen ? { containerType: "size" } : undefined}
+        >
           {initState === "loading" ? (
             <div className="flex aspect-[16/9] w-full flex-col items-center justify-center gap-3 bg-forest-950/90 text-forest-100">
               <RefreshCw className="h-7 w-7 animate-spin text-emerald-300" />
@@ -829,7 +883,21 @@ export default function PlantsVsZombiesPage() {
               </button>
             </div>
           ) : (
-            <div className="relative aspect-[16/9] w-full select-none">
+            <div
+              className={
+                activeFullscreen
+                  ? "relative select-none overflow-hidden rounded-2xl"
+                  : "relative aspect-[16/9] w-full select-none"
+              }
+              style={
+                activeFullscreen
+                  ? {
+                      width: "min(100cqw, calc(100cqh * 16 / 9))",
+                      height: "min(100cqh, calc(100cqw * 9 / 16))",
+                    }
+                  : undefined
+              }
+            >
               <canvas
                 ref={canvasRef}
                 width={CANVAS_WIDTH}
@@ -935,12 +1003,14 @@ export default function PlantsVsZombiesPage() {
         </div>
 
         {/* Helpful Controls Legend */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-forest-200/65">
-          <span>
-            Controls: Select a plant card once (keys 1–9, 0, -) to plant multiple tiles · Click Sun orbs anytime to collect (+50 sky / +100 Sunflower) · Right-click, Esc, or click the selected card to deselect · Press S for Shovel.
-          </span>
-          <span>Original browser-native Plants vs. Zombies engine</span>
-        </div>
+        {!activeFullscreen ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-forest-200/65">
+            <span>
+              Controls: Select a plant card once (keys 1–9, 0, -) to plant multiple tiles · Click Sun orbs anytime to collect (+50 sky / +100 Sunflower) · Right-click, Esc, or click the selected card to deselect · Press S for Shovel.
+            </span>
+            <span>Original browser-native Plants vs. Zombies engine</span>
+          </div>
+        ) : null}
       </div>
 
       {/* Explicit Save Conflict / Merge Dialog */}

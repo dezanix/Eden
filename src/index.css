@@ -347,5 +347,29 @@ body {
   select {
     cursor: text;
   }
+  :fullscreen,
+  :fullscreen *,
+  [data-pvz-fullscreen="true"],
+  [data-pvz-fullscreen="true"] * {
+    cursor: auto;
+  }
+  :fullscreen a,
+  :fullscreen button,
+  :fullscreen [role="button"],
+  :fullscreen .cursor-pointer,
+  [data-pvz-fullscreen="true"] a,
+  [data-pvz-fullscreen="true"] button,
+  [data-pvz-fullscreen="true"] [role="button"],
+  [data-pvz-fullscreen="true"] .cursor-pointer {
+    cursor: pointer;
+  }
+  :fullscreen input,
+  :fullscreen textarea,
+  :fullscreen select,
+  [data-pvz-fullscreen="true"] input,
+  [data-pvz-fullscreen="true"] textarea,
+  [data-pvz-fullscreen="true"] select {
+    cursor: text;
+  }
 }
 
