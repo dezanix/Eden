@@ -4,49 +4,29 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
-  Cloud,
-  CloudOff,
   FastForward,
-  HardDrive,
-  LogIn,
-  LogOut,
   Maximize2,
   Minimize2,
   Pause,
   Play,
-  RefreshCw,
   RotateCcw,
   Shovel,
   Sun,
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { useFirebaseAuth } from "../../contexts/FirebaseContext";
 import { pvzSfx } from "../../games/pvz/audio";
-import { fetchCloudPvzSave, writeCloudPvzSave } from "../../games/pvz/cloudSync";
 import { PvzEngine, getLevelDef } from "../../games/pvz/engine";
 import { renderPvzFrame } from "../../games/pvz/renderer";
-import {
-  applyRunOutcomeToSave,
-  arePvzSavesDifferent,
-  hasMeaningfulPvzProgress,
-  loadLocalPvzSave,
-  mergePvzSaves,
-  saveLocalPvzSave,
-} from "../../games/pvz/storage";
 import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   PLANT_CARDS,
   PVZ_LEVELS,
-  createDefaultPvzSave,
   type PlantSpeciesId,
   type PvzGameState,
-  type PvzSaveData,
 } from "../../games/pvz/types";
 import { useAppStore } from "../../store/useAppStore";
-
-type SaveSyncState = "local" | "syncing" | "synced" | "error";
 
 interface HudSnapshot {
   status: PvzGameState["status"];
@@ -65,43 +45,34 @@ interface HudSnapshot {
 
 export default function PlantsVsZombiesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const requestedStage = Number(searchParams.get("stage")) || 0;
+  const requestedStage = Number(searchParams.get("stage")) || 1;
+  const initialStage =
+    requestedStage >= 1 && requestedStage <= PVZ_LEVELS.length ? requestedStage : 1;
 
-  const { firebaseUser, authReady, signInWithGoogle, signOutUser } = useFirebaseAuth();
   const showToast = useAppStore((s) => s.showToast);
 
   const arenaRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<PvzEngine | null>(null);
   const hoverCellRef = useRef<{ row: number; col: number } | null>(null);
-  const saveRef = useRef<PvzSaveData>(createDefaultPvzSave());
-  const initialRequestedStageRef = useRef(requestedStage);
+  const initialRequestedStageRef = useRef(initialStage);
   const onFinishRef = useRef<(result: { won: boolean; state: PvzGameState }) => void>(() => {});
 
-  const [saveData, setSaveData] = useState<PvzSaveData>(() => createDefaultPvzSave());
-  const [syncState, setSyncState] = useState<SaveSyncState>("local");
-  const [initState, setInitState] = useState<"loading" | "ready" | "error">("loading");
-  const [initError, setInitError] = useState<string | null>(null);
+  const [sessionBestScore, setSessionBestScore] = useState(0);
+  const [canvasError, setCanvasError] = useState<string | null>(null);
   const [sfxMuted, setSfxMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [pseudoFullscreen, setPseudoFullscreen] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
   const activeFullscreen = isFullscreen || pseudoFullscreen;
-
-  const [conflictModal, setConflictModal] = useState<{
-    uid: string;
-    local: PvzSaveData;
-    cloud: PvzSaveData;
-  } | null>(null);
 
   const [hud, setHud] = useState<HudSnapshot>(() => ({
     status: "playing",
-    levelId: 1,
-    sun: 250,
+    levelId: initialStage,
+    sun: getLevelDef(initialStage).startingSun,
     score: 0,
     speedMultiplier: 1,
     waveIndex: 0,
-    totalWaves: 4,
+    totalWaves: getLevelDef(initialStage).waves.length,
     selectedCard: null,
     cooldowns: {
       sunflower: 0,
@@ -121,8 +92,6 @@ export default function PlantsVsZombiesPage() {
     plantsPlacedRun: 0,
   }));
 
-  saveRef.current = saveData;
-
   const pushHud = useCallback((st: PvzGameState) => {
     setHud({
       status: st.status,
@@ -140,176 +109,35 @@ export default function PlantsVsZombiesPage() {
     });
   }, []);
 
-  const persistSave = useCallback(
-    async (nextSave: PvzSaveData, uidOverride?: string | null) => {
-      // Update in-memory state immediately so Next Stage / card unlocks never read stale state
-      saveRef.current = nextSave;
-      setSaveData(nextSave);
-
-      const savedLocal = await saveLocalPvzSave(nextSave);
-      saveRef.current = savedLocal;
-      setSaveData(savedLocal);
-
-      const targetUid = uidOverride !== undefined ? uidOverride : firebaseUser?.uid;
-      if (!targetUid) {
-        setSyncState("local");
-        return;
-      }
-
-      setSyncState("syncing");
-      try {
-        await writeCloudPvzSave(targetUid, savedLocal);
-        setSyncState("synced");
-      } catch {
-        setSyncState("error");
-      }
-    },
-    [firebaseUser?.uid],
-  );
-
   const handleRunFinish = useCallback(
     (result: { won: boolean; state: PvzGameState }) => {
-      const prev = saveRef.current;
-      const updated = applyRunOutcomeToSave(prev, {
-        levelId: result.state.levelId,
-        won: result.won,
-        score: result.state.score,
-        zombiesDefeatedRun: result.state.zombiesDefeatedRun,
-        sunCollectedRun: result.state.sunCollectedRun,
-        plantsPlacedRun: result.state.plantsPlacedRun,
-      });
-
-      const newlyUnlocked = updated.achievements.filter((id) => !prev.achievements.includes(id));
-      if (newlyUnlocked.length > 0) {
-        showToast("New PvZ achievement unlocked!", "success");
-      }
+      setSessionBestScore((prev) => Math.max(prev, result.state.score));
       if (result.won) {
         const lvl = getLevelDef(result.state.levelId);
-        showToast(
-          lvl.rewardUnlock
-            ? `Stage ${lvl.id} Cleared! Unlocked ${lvl.rewardUnlock}`
-            : `Stage ${lvl.id} Cleared!`,
-          "success",
-        );
+        showToast(`Stage ${lvl.id} Cleared!`, "success");
       }
-
-      void persistSave(updated);
     },
-    [persistSave, showToast],
+    [showToast],
   );
 
   onFinishRef.current = handleRunFinish;
 
-  // Boot local save and engine on mount (StrictMode-safe via cancelled flag; stage changes use engine.reset)
+  // Boot game engine and 60fps simulation loop
   useEffect(() => {
-    let cancelled = false;
-
-    void loadLocalPvzSave()
-      .then((loaded) => {
-        if (cancelled) return;
-        setSaveData(loaded);
-        saveRef.current = loaded;
-        setSfxMuted(loaded.soundMuted);
-        pvzSfx.setMuted(loaded.soundMuted);
-
-        const reqStage = initialRequestedStageRef.current;
-        const reqLevelDef = reqStage >= 1 && reqStage <= PVZ_LEVELS.length ? getLevelDef(reqStage) : null;
-        const initialStage =
-          reqStage >= 1 &&
-          reqStage <= PVZ_LEVELS.length &&
-          (reqLevelDef?.freePlay || reqStage <= loaded.highestUnlockedLevel)
-            ? reqStage
-            : loaded.currentLevel;
-
-        const engine = new PvzEngine(initialStage, (res) => {
-          onFinishRef.current(res);
-        });
-        engineRef.current = engine;
-        pushHud(engine.state);
-        setInitState("ready");
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setInitError(err instanceof Error ? err.message : "Failed to initialize game storage.");
-        setInitState("error");
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [pushHud]);
-
-  // Optional Cloud Sync reconciliation when signed in
-  const syncCheckedUidRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!authReady || initState !== "ready") return;
-    if (!firebaseUser) {
-      syncCheckedUidRef.current = null;
-      setSyncState("local");
-      return;
-    }
-    if (syncCheckedUidRef.current === firebaseUser.uid) return;
-    syncCheckedUidRef.current = firebaseUser.uid;
-
-    let active = true;
-    setSyncState("syncing");
-    void fetchCloudPvzSave(firebaseUser.uid)
-      .then(async (cloud) => {
-        if (!active) return;
-        const local = await loadLocalPvzSave();
-        if (!cloud) {
-          if (hasMeaningfulPvzProgress(local)) {
-            await writeCloudPvzSave(firebaseUser.uid, local);
-            setSyncState("synced");
-            showToast("Local PvZ progress backed up to your account.", "success");
-          } else {
-            await writeCloudPvzSave(firebaseUser.uid, local);
-            setSyncState("synced");
-          }
-          return;
-        }
-
-        if (!hasMeaningfulPvzProgress(local)) {
-          const updatedLocal = await saveLocalPvzSave(cloud);
-          setSaveData(updatedLocal);
-          saveRef.current = updatedLocal;
-          setSyncState("synced");
-          return;
-        }
-
-        if (arePvzSavesDifferent(local, cloud)) {
-          // Pause active gameplay safely while user picks merge option
-          if (engineRef.current?.state.status === "playing") {
-            engineRef.current.togglePause();
-            pushHud(engineRef.current.state);
-          }
-          setConflictModal({ uid: firebaseUser.uid, local, cloud });
-          setSyncState("local");
-        } else {
-          setSyncState("synced");
-        }
-      })
-      .catch(() => {
-        if (active) setSyncState("error");
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [authReady, firebaseUser, initState, pushHud, showToast]);
-
-  // Main 60fps simulation & render loop (always reads live engineRef.current)
-  useEffect(() => {
-    if (initState !== "ready") return;
     const canvas = canvasRef.current;
-    if (!canvas || !engineRef.current) return;
+    if (!canvas) return;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) {
-      setInitError("2D Canvas rendering context is unavailable in this browser.");
-      setInitState("error");
+      setCanvasError("2D Canvas rendering context is unavailable in this browser.");
       return;
     }
+
+    const engine = new PvzEngine(initialRequestedStageRef.current, (res) => {
+      onFinishRef.current(res);
+    });
+    engineRef.current = engine;
+    pushHud(engine.state);
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -317,29 +145,29 @@ export default function PlantsVsZombiesPage() {
 
     const frame = (now: number) => {
       rafId = window.requestAnimationFrame(frame);
-      const engine = engineRef.current;
-      if (!engine) return;
+      const currentEngine = engineRef.current;
+      if (!currentEngine) return;
 
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       if (!document.hidden) {
-        engine.update(dt);
-        renderPvzFrame(ctx, engine.state, hoverCellRef.current, now * 0.001);
+        currentEngine.update(dt);
+        renderPvzFrame(ctx, currentEngine.state, hoverCellRef.current, now * 0.001);
       }
 
       hudAccum += dt;
       if (hudAccum >= 0.08) {
         hudAccum = 0;
-        pushHud(engine.state);
+        pushHud(currentEngine.state);
       }
     };
 
     const onVisibility = () => {
-      const engine = engineRef.current;
-      if (document.hidden && engine && engine.state.status === "playing") {
-        engine.togglePause();
-        pushHud(engine.state);
+      const currentEngine = engineRef.current;
+      if (document.hidden && currentEngine && currentEngine.state.status === "playing") {
+        currentEngine.togglePause();
+        pushHud(currentEngine.state);
       }
       lastTime = performance.now();
     };
@@ -351,13 +179,11 @@ export default function PlantsVsZombiesPage() {
       document.removeEventListener("visibilitychange", onVisibility);
       window.cancelAnimationFrame(rafId);
     };
-  }, [initState, pushHud]);
+  }, [pushHud]);
 
   // Keyboard shortcuts for snappy desktop play
   useEffect(() => {
-    if (initState !== "ready") return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (conflictModal) return;
       const target = e.target as HTMLElement | null;
       if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
 
@@ -381,8 +207,7 @@ export default function PlantsVsZombiesPage() {
       } else if (/^[1-9]$/.test(e.key) || e.key === "0" || e.key === "-") {
         const idx = e.key === "0" ? 9 : e.key === "-" ? 10 : Number(e.key) - 1;
         const card = PLANT_CARDS[idx];
-        const currentLvl = getLevelDef(engine.state.levelId);
-        if (card && (currentLvl.freePlay || card.unlockLevel <= saveRef.current.highestUnlockedLevel)) {
+        if (card) {
           engine.selectTool(card.id);
           pushHud(engine.state);
         }
@@ -390,7 +215,7 @@ export default function PlantsVsZombiesPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [conflictModal, initState, pseudoFullscreen, pushHud]);
+  }, [pseudoFullscreen, pushHud]);
 
   // Fullscreen state listener + body scroll lock for pseudo-fullscreen fallback
   useEffect(() => {
@@ -444,19 +269,14 @@ export default function PlantsVsZombiesPage() {
   };
 
   const handleSelectStage = (stageId: number) => {
-    const latestSave = saveRef.current;
-    const maxUnlocked = Math.max(latestSave.highestUnlockedLevel, saveData.highestUnlockedLevel);
     const targetDef = PVZ_LEVELS.find((l) => l.id === stageId);
-    if (!targetDef || (!targetDef.freePlay && stageId > maxUnlocked)) return;
+    if (!targetDef) return;
     const engine = engineRef.current;
     if (!engine) return;
     hoverCellRef.current = null;
     engine.reset(stageId);
     pushHud(engine.state);
     setSearchParams({ stage: String(stageId) }, { replace: true });
-    // Keep persisted currentLevel within highestUnlockedLevel to satisfy Firestore validation
-    const safeCurrent = Math.min(stageId, maxUnlocked);
-    void persistSave({ ...latestSave, currentLevel: safeCurrent, updatedAt: Date.now() });
   };
 
   const toggleFullscreen = async () => {
@@ -486,52 +306,6 @@ export default function PlantsVsZombiesPage() {
     const nextMuted = !sfxMuted;
     setSfxMuted(nextMuted);
     pvzSfx.setMuted(nextMuted);
-    void persistSave({ ...saveData, soundMuted: nextMuted, updatedAt: Date.now() });
-  };
-
-  const handleSignInToSave = async () => {
-    setSigningIn(true);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Sign-in cancelled or failed.", "error");
-    } finally {
-      setSigningIn(false);
-    }
-  };
-
-  const handleRetrySync = async () => {
-    if (!firebaseUser) return;
-    setSyncState("syncing");
-    try {
-      await writeCloudPvzSave(firebaseUser.uid, saveData);
-      setSyncState("synced");
-      showToast("Cloud save synced.", "success");
-    } catch {
-      setSyncState("error");
-      showToast("Could not sync save to cloud.", "error");
-    }
-  };
-
-  const resolveConflict = async (choice: "merge" | "cloud" | "local") => {
-    if (!conflictModal) return;
-    const { uid, local, cloud } = conflictModal;
-    const chosen =
-      choice === "merge" ? mergePvzSaves(local, cloud) : choice === "cloud" ? cloud : local;
-    setConflictModal(null);
-    await persistSave(chosen, uid);
-    if (engineRef.current) {
-      engineRef.current.reset(chosen.currentLevel);
-      pushHud(engineRef.current.state);
-    }
-    showToast(
-      choice === "merge"
-        ? "Merged local & cloud progress!"
-        : choice === "cloud"
-          ? "Loaded cloud save."
-          : "Kept local progress and updated cloud save.",
-      "success",
-    );
   };
 
   const activeLevel = getLevelDef(hud.levelId);
@@ -550,7 +324,7 @@ export default function PlantsVsZombiesPage() {
             : "mx-auto flex max-w-6xl flex-col gap-4"
         }
       >
-        {/* Arena Header & Optional Cloud Save Controls */}
+        {/* Arena Header */}
         <div
           className={`glass-dark flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl ${
             activeFullscreen ? "px-3.5 py-2" : "gap-3 px-4 py-3"
@@ -568,78 +342,13 @@ export default function PlantsVsZombiesPage() {
                 Plants vs. Zombies
               </h1>
               <p className="text-[11px] text-forest-200/70">
-                Stage {activeLevel.id}: {activeLevel.name} · High Score {saveData.highScore.toLocaleString()}
+                Stage {activeLevel.id}: {activeLevel.name}
+                {sessionBestScore > 0 ? ` · Session Best ${sessionBestScore.toLocaleString()}` : ""}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Save Status Indicator */}
-            <div
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium ${
-                syncState === "synced"
-                  ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-100"
-                  : syncState === "syncing"
-                    ? "border-amber-300/40 bg-amber-500/15 text-amber-100"
-                    : syncState === "error"
-                      ? "border-rose-400/45 bg-rose-500/15 text-rose-100"
-                      : "border-white/15 bg-white/5 text-forest-100/80"
-              }`}
-            >
-              {syncState === "synced" ? (
-                <>
-                  <Cloud className="h-3.5 w-3.5 text-emerald-300" />
-                  <span>Synced</span>
-                </>
-              ) : syncState === "syncing" ? (
-                <>
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-200" />
-                  <span>Syncing…</span>
-                </>
-              ) : syncState === "error" ? (
-                <button
-                  type="button"
-                  onClick={() => void handleRetrySync()}
-                  className="inline-flex items-center gap-1.5"
-                >
-                  <CloudOff className="h-3.5 w-3.5 text-rose-300" />
-                  <span>Sync Failed · Retry</span>
-                </button>
-              ) : (
-                <>
-                  <HardDrive className="h-3.5 w-3.5 text-emerald-200/80" />
-                  <span>Saved Locally</span>
-                </>
-              )}
-            </div>
-
-            {/* Optional Sign in to Save (Strictly Game-Scoped) */}
-            {firebaseUser ? (
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-forest-100">
-                <span className="max-w-[140px] truncate text-[11px]">
-                  {firebaseUser.displayName || firebaseUser.email}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void signOutUser()}
-                  aria-label="Sign out of cloud save"
-                  className="rounded-full p-1 text-forest-200/70 transition hover:bg-white/10 hover:text-white"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={signingIn}
-                onClick={() => void handleSignInToSave()}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-400/40 bg-emerald-800/75 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-700 disabled:opacity-60"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span>{signingIn ? "Connecting…" : "Sign in to Save"}</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={handleToggleSfx}
@@ -668,24 +377,20 @@ export default function PlantsVsZombiesPage() {
         >
           <div className="eden-scroll-strip flex max-w-full items-center gap-1.5 overflow-x-auto">
             {PVZ_LEVELS.map((lvl) => {
-              const unlocked = Boolean(lvl.freePlay) || lvl.id <= saveData.highestUnlockedLevel;
               const active = hud.levelId === lvl.id;
               return (
                 <button
                   key={lvl.id}
                   type="button"
-                  disabled={!unlocked}
                   onClick={() => handleSelectStage(lvl.id)}
                   className={`whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
                     active
                       ? lvl.freePlay
                         ? "border-gold/60 bg-gold/20 text-amber-100"
                         : "border-emerald-300/60 bg-emerald-600/35 text-white"
-                      : unlocked
-                        ? lvl.freePlay
-                          ? "border-gold/30 bg-gold/10 text-amber-200/90 hover:border-gold/55"
-                          : "border-white/10 bg-black/25 text-forest-100/80 hover:border-emerald-300/35"
-                        : "cursor-not-allowed border-white/5 bg-black/15 text-forest-200/35"
+                      : lvl.freePlay
+                        ? "border-gold/30 bg-gold/10 text-amber-200/90 hover:border-gold/55"
+                        : "border-white/10 bg-black/25 text-forest-100/80 hover:border-emerald-300/35"
                   }`}
                 >
                   {lvl.endless ? "Endless · Free" : `Stage ${lvl.id}`}
@@ -779,12 +484,11 @@ export default function PlantsVsZombiesPage() {
             </div>
 
             {PLANT_CARDS.map((card, idx) => {
-              const unlocked = Boolean(activeLevel.freePlay) || card.unlockLevel <= saveData.highestUnlockedLevel;
               const cd = hud.cooldowns[card.id] ?? 0;
               const affordable = hud.sun >= card.cost;
-              const ready = unlocked && cd <= 0.01 && affordable && hud.status === "playing";
+              const ready = cd <= 0.01 && affordable && hud.status === "playing";
               const selected = hud.selectedCard === card.id;
-              const cdPct = unlocked && card.cooldownSec > 0 ? Math.min(100, (cd / card.cooldownSec) * 100) : 0;
+              const cdPct = card.cooldownSec > 0 ? Math.min(100, (cd / card.cooldownSec) * 100) : 0;
               const keyHint = idx < 9 ? String(idx + 1) : idx === 9 ? "0" : "-";
 
               return (
@@ -796,11 +500,7 @@ export default function PlantsVsZombiesPage() {
                     engineRef.current?.selectTool(card.id);
                     if (engineRef.current) pushHud(engineRef.current.state);
                   }}
-                  title={
-                    unlocked
-                      ? `${card.name} (${card.cost} Sun) — ${card.summary} [Key ${keyHint}]`
-                      : `Unlocks at Stage ${card.unlockLevel} (Also free in Endless Mode)`
-                  }
+                  title={`${card.name} (${card.cost} Sun) — ${card.summary} [Key ${keyHint}]`}
                   className={`relative shrink-0 overflow-hidden rounded-xl border px-2.5 py-1.5 text-left transition ${
                     selected
                       ? "border-emerald-300 bg-emerald-600/40 ring-2 ring-emerald-300/50"
@@ -826,7 +526,7 @@ export default function PlantsVsZombiesPage() {
                         {card.name}
                       </p>
                       <p className="font-mono text-[10px] text-amber-200 tabular-nums">
-                        {unlocked ? `${card.cost} Sun` : `Stage ${card.unlockLevel}`}
+                        {card.cost} Sun
                       </p>
                     </div>
                   </div>
@@ -862,18 +562,11 @@ export default function PlantsVsZombiesPage() {
           }
           style={activeFullscreen ? { containerType: "size" } : undefined}
         >
-          {initState === "loading" ? (
-            <div className="flex aspect-[16/9] w-full flex-col items-center justify-center gap-3 bg-forest-950/90 text-forest-100">
-              <RefreshCw className="h-7 w-7 animate-spin text-emerald-300" />
-              <p className="font-serif text-lg">Preparing lawn defenses…</p>
-            </div>
-          ) : initState === "error" ? (
+          {canvasError ? (
             <div className="flex aspect-[16/9] w-full flex-col items-center justify-center gap-4 p-8 text-center">
               <AlertTriangle className="h-10 w-10 text-amber-300" />
               <h2 className="font-display text-2xl text-forest-50">Unable to Initialize Game Canvas</h2>
-              <p className="max-w-md font-serif text-base text-forest-100/75">
-                {initError || "Your browser blocked the 2D canvas or local IndexedDB storage."}
-              </p>
+              <p className="max-w-md font-serif text-base text-forest-100/75">{canvasError}</p>
               <button
                 type="button"
                 onClick={() => window.location.reload()}
@@ -946,11 +639,6 @@ export default function PlantsVsZombiesPage() {
                     Final Score: <span className="font-semibold text-gold">{hud.score.toLocaleString()}</span> ·{" "}
                     Zombies Defeated: {hud.zombiesDefeatedRun}
                   </p>
-                  {activeLevel.rewardUnlock ? (
-                    <p className="mt-2 rounded-full border border-gold/40 bg-gold/15 px-4 py-1 text-xs font-medium text-gold">
-                      Unlocked: {activeLevel.rewardUnlock}
-                    </p>
-                  ) : null}
                   <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                     {hud.levelId < PVZ_LEVELS.length ? (
                       <button
@@ -1012,79 +700,6 @@ export default function PlantsVsZombiesPage() {
           </div>
         ) : null}
       </div>
-
-      {/* Explicit Save Conflict / Merge Dialog */}
-      {conflictModal ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Resolve Cloud and Local Save Conflict"
-          className="fixed inset-0 z-[9500] flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
-        >
-          <div className="glass-dark w-full max-w-lg rounded-3xl p-6 shadow-2xl">
-            <p className="eyebrow text-[10px] text-amber-200">Cloud Save Found</p>
-            <h2 className="mt-2 font-display text-2xl text-forest-50">
-              Choose How to Sync Your Progress
-            </h2>
-            <p className="mt-2 font-serif text-base text-forest-100/80">
-              We found existing Plants vs. Zombies progress in both this browser and your cloud account.
-            </p>
-
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <div className="rounded-2xl border border-white/10 bg-black/30 p-3.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-200">
-                  This Device (Local)
-                </p>
-                <p className="mt-1.5 text-xs text-forest-100/80">
-                  Unlocked: Stage {conflictModal.local.highestUnlockedLevel}
-                  <br />
-                  High Score: {conflictModal.local.highScore.toLocaleString()}
-                  <br />
-                  Zombies: {conflictModal.local.totalZombiesDefeated.toLocaleString()}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-black/30 p-3.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-gold">
-                  Cloud Account
-                </p>
-                <p className="mt-1.5 text-xs text-forest-100/80">
-                  Unlocked: Stage {conflictModal.cloud.highestUnlockedLevel}
-                  <br />
-                  High Score: {conflictModal.cloud.highScore.toLocaleString()}
-                  <br />
-                  Zombies: {conflictModal.cloud.totalZombiesDefeated.toLocaleString()}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-5 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => void resolveConflict("merge")}
-                className="w-full rounded-2xl border border-emerald-300/50 bg-emerald-700 px-4 py-3 text-xs font-semibold tracking-wider uppercase text-white transition hover:bg-emerald-600"
-              >
-                Merge Best Progress (Recommended)
-              </button>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => void resolveConflict("cloud")}
-                  className="rounded-2xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-medium text-forest-100 transition hover:bg-white/10"
-                >
-                  Keep Cloud Save
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void resolveConflict("local")}
-                  className="rounded-2xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-medium text-forest-100 transition hover:bg-white/10"
-                >
-                  Keep Local Save
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

@@ -288,6 +288,20 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 8000): Promise<T
   }
 }
 
+const WORLD_QUERY_CACHE = new Map<string, WorldFloraQueryResult>();
+const IN_FLIGHT_WORLD_QUERIES = new Map<string, Promise<WorldFloraQueryResult>>();
+const WORLD_SPECIES_CACHE = new Map<string, WorldFloraSpeciesDetail>();
+const IN_FLIGHT_WORLD_SPECIES = new Map<string, Promise<WorldFloraSpeciesDetail | null>>();
+
+function setBoundedCache<T>(cache: Map<string, T>, key: string, value: T, maxEntries = 80): void {
+  if (cache.has(key)) cache.delete(key);
+  cache.set(key, value);
+  if (cache.size > maxEntries) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+}
+
 export async function queryBrowserWorldFlora(params: {
   scope: GlobalArchiveScope;
   division: string;
@@ -299,6 +313,41 @@ export async function queryBrowserWorldFlora(params: {
 }): Promise<WorldFloraQueryResult> {
   const q = params.q.trim();
   const qLower = q.toLowerCase();
+  const cacheKey = `${params.scope}|${params.division}|${params.trait ?? "all"}|${qLower}|${params.sort ?? "featured"}|${params.page}|${params.limit}`;
+  const cached = WORLD_QUERY_CACHE.get(cacheKey);
+  if (cached) return cached;
+
+  const existing = IN_FLIGHT_WORLD_QUERIES.get(cacheKey);
+  if (existing) return existing;
+
+  const task = runQueryBrowserWorldFlora(params, q, qLower).then((result) => {
+    if (!result.notice) {
+      setBoundedCache(WORLD_QUERY_CACHE, cacheKey, result);
+    }
+    return result;
+  });
+
+  IN_FLIGHT_WORLD_QUERIES.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    IN_FLIGHT_WORLD_QUERIES.delete(cacheKey);
+  }
+}
+
+async function runQueryBrowserWorldFlora(
+  params: {
+    scope: GlobalArchiveScope;
+    division: string;
+    trait?: string;
+    q: string;
+    sort?: LibrarySortOption;
+    page: number;
+    limit: number;
+  },
+  q: string,
+  qLower: string,
+): Promise<WorldFloraQueryResult> {
   const mappedTaxon = COMMON_TO_BOTANICAL_TAXON[qLower];
 
   // Trait filters or curated archive always resolve cleanly from curated catalog
@@ -539,6 +588,26 @@ export async function suggestBrowserPlants(q: string, limit = 7): Promise<Botani
 }
 
 export async function getBrowserWorldSpeciesById(id: string): Promise<WorldFloraSpeciesDetail | null> {
+  const cached = WORLD_SPECIES_CACHE.get(id);
+  if (cached) return cached;
+
+  const pending = IN_FLIGHT_WORLD_SPECIES.get(id);
+  if (pending) return pending;
+
+  const task = runGetBrowserWorldSpeciesById(id).then((detail) => {
+    if (detail) setBoundedCache(WORLD_SPECIES_CACHE, id, detail);
+    return detail;
+  });
+
+  IN_FLIGHT_WORLD_SPECIES.set(id, task);
+  try {
+    return await task;
+  } finally {
+    IN_FLIGHT_WORLD_SPECIES.delete(id);
+  }
+}
+
+async function runGetBrowserWorldSpeciesById(id: string): Promise<WorldFloraSpeciesDetail | null> {
   if (id.startsWith("inat-")) {
     const taxonId = Number.parseInt(id.slice(5), 10);
     if (!Number.isFinite(taxonId) || taxonId <= 0) return null;

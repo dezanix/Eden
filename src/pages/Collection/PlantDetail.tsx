@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import {
   BotanicalImageWithFallback,
+  preconnectBotanicalOrigins,
   preloadBotanicalImage,
 } from "../../components/collection/BotanicalImageWithFallback";
 import {
@@ -355,6 +356,8 @@ function deriveWaterLevel(waterText: string): { label: string; drops: number } {
 
 type CareFocusTab = "all" | "climate" | "soil" | "propagation";
 
+const WORLD_DETAIL_CACHE = new Map<string, WorldFloraSpeciesDetail>();
+
 export default function PlantDetail() {
   const { plantId } = useParams<{ plantId: string }>();
   const navigate = useNavigate();
@@ -363,8 +366,12 @@ export default function PlantDetail() {
 
   const staticPlant = useMemo(() => (plantId ? getBotanicalSpeciesById(plantId) : undefined), [plantId]);
   const [plant, setPlant] = useState<EnrichedBotanicalSpecies | undefined>(staticPlant);
-  const [worldDetail, setWorldDetail] = useState<WorldFloraSpeciesDetail | null>(null);
-  const [loadingWorld, setLoadingWorld] = useState<boolean>(() => Boolean(plantId && !getBotanicalSpeciesById(plantId)));
+  const [worldDetail, setWorldDetail] = useState<WorldFloraSpeciesDetail | null>(() =>
+    plantId ? (WORLD_DETAIL_CACHE.get(plantId) ?? null) : null,
+  );
+  const [loadingWorld, setLoadingWorld] = useState<boolean>(() =>
+    Boolean(plantId && !getBotanicalSpeciesById(plantId) && !WORLD_DETAIL_CACHE.has(plantId)),
+  );
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [activeSection, setActiveSection] = useState<string>("overview");
   const [careTab, setCareTab] = useState<CareFocusTab>("all");
@@ -372,6 +379,10 @@ export default function PlantDetail() {
   const favorites = useAppStore((s) => s.favorites);
   const toggleFavorite = useAppStore((s) => s.toggleFavorite);
   const showToast = useAppStore((s) => s.showToast);
+
+  useEffect(() => {
+    preconnectBotanicalOrigins();
+  }, []);
 
   const backLibraryUrl = useMemo(() => {
     const state = location.state as { fromLibrary?: string } | null;
@@ -383,7 +394,8 @@ export default function PlantDetail() {
 
   useEffect(() => {
     setPlant(staticPlant);
-    setWorldDetail(null);
+    const cachedWorld = plantId ? (WORLD_DETAIL_CACHE.get(plantId) ?? null) : null;
+    setWorldDetail(cachedWorld);
     setLightboxIdx(null);
     setCareTab("all");
     if (!plantId) {
@@ -401,12 +413,23 @@ export default function PlantDetail() {
         .catch(() => {
           // Static catalog remains displayed cleanly
         });
+    } else if (cachedWorld) {
+      if (cachedWorld.curatedSpecies) setPlant(cachedWorld.curatedSpecies);
+      else if (cachedWorld.monograph) setPlant(cachedWorld.monograph);
+      setLoadingWorld(false);
     } else {
       setLoadingWorld(true);
       edenLibraryApi
         .getWorldSpeciesById(plantId)
         .then((res) => {
           if (!active) return;
+          if (res?.species) {
+            if (WORLD_DETAIL_CACHE.size > 40) {
+              const oldest = WORLD_DETAIL_CACHE.keys().next().value;
+              if (oldest !== undefined) WORLD_DETAIL_CACHE.delete(oldest);
+            }
+            WORLD_DETAIL_CACHE.set(plantId, res.species);
+          }
           if (res?.species?.curatedSpecies) {
             setPlant(res.species.curatedSpecies);
           } else if (res?.species?.monograph) {

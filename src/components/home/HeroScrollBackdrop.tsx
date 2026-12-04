@@ -49,7 +49,7 @@ export default function HeroScrollBackdrop({
       ? window.matchMedia("(min-width: 768px)").matches
       : false,
   );
-  const [firstFrameReady, setFirstFrameReady] = useState(false);
+  const [canvasActive, setCanvasActive] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const framesRef = useRef<Array<HTMLImageElement | null>>(
@@ -101,7 +101,7 @@ export default function HeroScrollBackdrop({
     ctx.drawImage(img, dx, dy, dw, dh);
   };
 
-  // Progressive keyframe-first preloader deferred until after the initial preloader settles (or first scroll)
+  // Load poster frame immediately; stream full 149-frame sequence on first scroll/interaction
   useEffect(() => {
     if (!isTabletOrDesktop) return;
 
@@ -122,9 +122,11 @@ export default function HeroScrollBackdrop({
             return;
           }
           framesRef.current[idx] = img;
-          if (idx === 0 || (shouldReduceMotion && idx === 148)) {
-            setFirstFrameReady(true);
-            drawFrame(currentFrameRef.current);
+          if (currentFrameRef.current > 0) {
+            drawFrame(
+              currentFrameRef.current,
+              shouldReduceMotion ? 0 : (currentFrameRef.current / (TOTAL_FRAMES - 1)) * 0.045,
+            );
           }
           resolve();
         };
@@ -148,7 +150,7 @@ export default function HeroScrollBackdrop({
         if (typeof w.requestIdleCallback === "function") {
           w.requestIdleCallback(() => resolve(), { timeout: 60 });
         } else {
-          window.setTimeout(resolve, 20);
+          window.setTimeout(resolve, 16);
         }
       });
 
@@ -172,51 +174,63 @@ export default function HeroScrollBackdrop({
         }
       };
 
-      await loadInBatches(keyframes, 3, true);
-      await loadInBatches(secondary, 3, true);
+      await loadInBatches(keyframes, 6, true);
+      await loadInBatches(secondary, 4, true);
     };
 
-    // Load only the poster frame immediately so boot & preloader animation never compete for bandwidth or CPU
+    // Poster frame 0 is preloaded in index.html; attach to framesRef for seamless fallback
     void loadSingleFrame(0);
 
-    const triggerEarly = () => {
+    const triggerSequence = () => {
       void startBackgroundSequence();
     };
-    window.addEventListener("scroll", triggerEarly, { passive: true, once: true });
-    window.addEventListener("wheel", triggerEarly, { passive: true, once: true });
+    const onKeyIntent = (e: KeyboardEvent) => {
+      if (e.key === "ArrowDown" || e.key === "PageDown" || e.key === " ") {
+        triggerSequence();
+      }
+    };
 
-    const deferTimer = window.setTimeout(() => {
-      void startBackgroundSequence();
-    }, 2700);
+    window.addEventListener("scroll", triggerSequence, { passive: true, once: true });
+    window.addEventListener("wheel", triggerSequence, { passive: true, once: true });
+    window.addEventListener("touchstart", triggerSequence, { passive: true, once: true });
+    window.addEventListener("keydown", onKeyIntent, { passive: true });
+
+    // If user is already scrolled down on reload, stream immediately
+    if (window.scrollY > 10) {
+      triggerSequence();
+    }
 
     return () => {
       cancelled = true;
-      window.clearTimeout(deferTimer);
-      window.removeEventListener("scroll", triggerEarly);
-      window.removeEventListener("wheel", triggerEarly);
+      window.removeEventListener("scroll", triggerSequence);
+      window.removeEventListener("wheel", triggerSequence);
+      window.removeEventListener("touchstart", triggerSequence);
+      window.removeEventListener("keydown", onKeyIntent);
     };
   }, [isTabletOrDesktop, shouldReduceMotion]);
 
   // Keep canvas crisp across tablet/desktop window resizes
   useEffect(() => {
-    if (!isTabletOrDesktop) return;
+    if (!isTabletOrDesktop || shouldReduceMotion) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
     const resizeCanvas = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const nextW = Math.max(1, Math.round(parent.clientWidth * dpr));
       const nextH = Math.max(1, Math.round(parent.clientHeight * dpr));
       if (canvas.width !== nextW || canvas.height !== nextH) {
         canvas.width = nextW;
         canvas.height = nextH;
       }
-      drawFrame(
-        currentFrameRef.current,
-        shouldReduceMotion ? 0 : (currentFrameRef.current / (TOTAL_FRAMES - 1)) * 0.045,
-      );
+      if (currentFrameRef.current > 0) {
+        drawFrame(
+          currentFrameRef.current,
+          (currentFrameRef.current / (TOTAL_FRAMES - 1)) * 0.045,
+        );
+      }
     };
 
     resizeCanvas();
@@ -225,16 +239,25 @@ export default function HeroScrollBackdrop({
     return () => ro.disconnect();
   }, [isTabletOrDesktop, shouldReduceMotion]);
 
-  // Map 0 -> 0.78 scroll progress across all 149 frames; hold sanctuary frame 149 for final text reveal
+  // Map 0 -> 0.78 scroll progress across all 149 frames; keep poster <img> active at rest for fast LCP
   useMotionValueEvent(smoothProgress, "change", (latest) => {
     if (!isTabletOrDesktop || shouldReduceMotion) return;
     const clamped = Math.max(0, Math.min(1, latest));
     const frameProgress = Math.min(1, clamped / 0.78);
     const nextIdx = Math.round(frameProgress * (TOTAL_FRAMES - 1));
     currentFrameRef.current = nextIdx;
-    window.requestAnimationFrame(() => {
-      drawFrame(nextIdx, clamped * 0.045);
-    });
+
+    if (nextIdx > 0 && !canvasActive) {
+      setCanvasActive(true);
+    } else if (nextIdx === 0 && canvasActive && clamped < 0.002) {
+      setCanvasActive(false);
+    }
+
+    if (nextIdx > 0) {
+      window.requestAnimationFrame(() => {
+        drawFrame(nextIdx, clamped * 0.045);
+      });
+    }
   });
 
   if (!isTabletOrDesktop) return null;
@@ -244,25 +267,32 @@ export default function HeroScrollBackdrop({
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 hidden overflow-hidden md:block"
     >
-      {/* Poster image visible instantaneously before canvas first-draw */}
+      {/* Poster image stays visible at rest for instant LCP and zero canvas overhead before scroll */}
       <img
         src={getFrameUrl(shouldReduceMotion ? 148 : 0)}
+        width={768}
+        height={443}
         alt=""
+        decoding="async"
         fetchPriority="high"
-        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${
-          firstFrameReady ? "opacity-0" : "opacity-100"
+        className={`absolute inset-0 h-full w-full object-cover ${
+          canvasActive ? "opacity-0" : "opacity-100"
         }`}
       />
 
-      {/* High-FPS 149-frame scroll-driven canvas */}
-      <canvas
-        ref={canvasRef}
-        className="absolute inset-0 h-full w-full"
-      />
+      {/* High-FPS 149-frame scroll-driven canvas activates as soon as portal scrolling begins */}
+      {!shouldReduceMotion ? (
+        <canvas
+          ref={canvasRef}
+          className={`absolute inset-0 h-full w-full ${
+            canvasActive ? "opacity-100" : "opacity-0"
+          }`}
+        />
+      ) : null}
 
       {/* Light framing vignette during gate opening; deepens gracefully when hero text arrives */}
       <div
-        className={`absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(6,20,16,0.72)_0%,rgba(6,20,16,0.48)_54%,rgba(6,20,16,0.78)_100%)] transition-opacity duration-700 ${
+        className={`absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(6,20,16,0.72)_0%,rgba(6,20,16,0.48)_54%,rgba(6,20,16,0.78)_100%)] transition-opacity duration-500 ${
           textRevealed ? "opacity-100" : "opacity-25"
         }`}
       />

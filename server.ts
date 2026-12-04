@@ -31,8 +31,16 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), "dist");
-    app.use(express.static(distDir, { index: false }));
+    app.use(
+      "/assets",
+      express.static(path.join(distDir, "assets"), {
+        maxAge: "365d",
+        immutable: true,
+      }),
+    );
+    app.use(express.static(distDir, { index: false, maxAge: "1d" }));
     app.get("/{*path}", (_req, res) => {
+      res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
       res.sendFile(path.join(distDir, "index.html"));
     });
   }

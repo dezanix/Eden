@@ -10,18 +10,9 @@ import type {
   WorldFloraQueryResult,
   WorldFloraSpeciesDetail,
 } from "../data/encyclopedia/index";
-import {
-  getBrowserWorldSpeciesById,
-  queryBrowserWorldFlora,
-  searchBrowserPlantsByImage,
-  suggestBrowserPlants,
-} from "./browserWorldFlora";
+import { isStaticHostingMode, setStaticHostingMode } from "./staticHosting";
 
-let staticHostingMode = false;
-
-export function isStaticHostingMode(): boolean {
-  return staticHostingMode;
-}
+export { isStaticHostingMode };
 
 class StaticApiUnavailableError extends Error {
   constructor(message = "EDEN backend API is unavailable in static hosting mode.") {
@@ -32,7 +23,7 @@ class StaticApiUnavailableError extends Error {
 
 function isStaticFallbackTrigger(err: unknown): boolean {
   return (
-    staticHostingMode ||
+    isStaticHostingMode() ||
     err instanceof StaticApiUnavailableError ||
     err instanceof TypeError
   );
@@ -58,7 +49,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const payload = isJson ? await res.json().catch(() => null) : null;
 
   if (!isJson && (res.ok || res.status === 404 || res.status === 405 || res.status >= 500)) {
-    staticHostingMode = true;
+    setStaticHostingMode(true);
     throw new StaticApiUnavailableError();
   }
 
@@ -71,11 +62,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!payload || typeof payload !== "object") {
-    staticHostingMode = true;
+    setStaticHostingMode(true);
     throw new StaticApiUnavailableError();
   }
 
-  staticHostingMode = false;
+  setStaticHostingMode(false);
   return payload as T;
 }
 
@@ -131,11 +122,53 @@ export interface VisualSearchResponse {
   matches: VisualSearchMatch[];
 }
 
+function isStaticActive(): boolean {
+  return isStaticHostingMode();
+}
+
+const STATIC_WORLD_OVERVIEW: WorldFloraOverviewResponse = {
+  totalDocumentedSpecies: 480116,
+  totalPlantaeSpecies: 446842,
+  totalIllustratedSpecies: 292857,
+  curatedMonographs: 66,
+  scopes: {
+    illustrated: {
+      label: "Illustrated World Flora",
+      total: 292857,
+      divisions: [
+        { id: "all", label: "All Illustrated Flora", scientificGroup: "Plantae & Algae", count: 292857 },
+        { id: "angiosperms", label: "Flowering Plants", scientificGroup: "Angiospermae", count: 259773 },
+        { id: "ferns", label: "Ferns & Allies", scientificGroup: "Polypodiopsida", count: 8819 },
+        { id: "conifers", label: "Conifers & Gymnosperms", scientificGroup: "Pinopsida", count: 699 },
+        { id: "mosses", label: "Mosses & Bryophytes", scientificGroup: "Bryophyta", count: 5374 },
+        { id: "algae", label: "Kelp & Algae", scientificGroup: "Chromista & Algae", count: 7791 },
+      ],
+    },
+    registry: {
+      label: "Complete Scientific Registry",
+      total: 480116,
+      divisions: [
+        { id: "all", label: "All Documented Flora", scientificGroup: "Plantae + Ochrophyta", count: 480116 },
+        { id: "dicots", label: "Flowering Dicots", scientificGroup: "Magnoliopsida", count: 298898 },
+        { id: "monocots", label: "Flowering Monocots", scientificGroup: "Liliopsida", count: 92798 },
+        { id: "ferns", label: "Ferns & Allies", scientificGroup: "Polypodiopsida", count: 14537 },
+        { id: "gymnosperms", label: "Conifers & Gymnosperms", scientificGroup: "Pinopsida", count: 2233 },
+        { id: "mosses", label: "Mosses", scientificGroup: "Bryophyta", count: 12876 },
+        { id: "liverworts", label: "Liverworts", scientificGroup: "Marchantiophyta", count: 7816 },
+        { id: "green-algae", label: "Green Algae", scientificGroup: "Chlorophyta", count: 3505 },
+        { id: "red-algae", label: "Red Algae", scientificGroup: "Rhodophyta", count: 4342 },
+        { id: "brown-algae", label: "Brown & Golden Algae", scientificGroup: "Ochrophyta", count: 33274 },
+      ],
+    },
+  },
+};
+
 export const edenLibraryApi = {
   getCategories: () => request<LibraryCategoriesResponse>("/api/library/categories"),
 
   suggestPlants: async (q: string, limit = 8): Promise<{ suggestions: BotanicalSuggestion[] }> => {
-    if (staticHostingMode) {
+    if (isStaticActive()) {
+      const { suggestBrowserPlants } = await import("./browserWorldFlora");
       return { suggestions: await suggestBrowserPlants(q, limit) };
     }
     try {
@@ -144,6 +177,7 @@ export const edenLibraryApi = {
       );
     } catch (err) {
       if (isStaticFallbackTrigger(err)) {
+        const { suggestBrowserPlants } = await import("./browserWorldFlora");
         return { suggestions: await suggestBrowserPlants(q, limit) };
       }
       throw err;
@@ -151,7 +185,8 @@ export const edenLibraryApi = {
   },
 
   searchByImage: async (imageDataUrl: string): Promise<VisualSearchResponse> => {
-    if (staticHostingMode) {
+    if (isStaticActive()) {
+      const { searchBrowserPlantsByImage } = await import("./browserWorldFlora");
       return searchBrowserPlantsByImage(imageDataUrl);
     }
     try {
@@ -161,6 +196,7 @@ export const edenLibraryApi = {
       });
     } catch (err) {
       if (isStaticFallbackTrigger(err)) {
+        const { searchBrowserPlantsByImage } = await import("./browserWorldFlora");
         return searchBrowserPlantsByImage(imageDataUrl);
       }
       throw err;
@@ -190,10 +226,30 @@ export const edenLibraryApi = {
     return request<LibraryQueryResult>(`/api/library/plants${qs ? `?${qs}` : ""}`);
   },
 
-  getPlantById: (id: string) =>
-    request<{ plant: EnrichedBotanicalSpecies }>(`/api/library/plants/${encodeURIComponent(id)}`),
+  getPlantById: async (id: string): Promise<{ plant: EnrichedBotanicalSpecies }> => {
+    if (isStaticActive()) {
+      throw new StaticApiUnavailableError();
+    }
+    return request<{ plant: EnrichedBotanicalSpecies }>(`/api/library/plants/${encodeURIComponent(id)}`);
+  },
 
-  getWorldOverview: () => request<WorldFloraOverviewResponse>("/api/library/world/overview"),
+  getWorldOverview: async (): Promise<WorldFloraOverviewResponse> => {
+    if (isStaticActive()) {
+      return STATIC_WORLD_OVERVIEW;
+    }
+    try {
+      const data = await request<WorldFloraOverviewResponse>("/api/library/world/overview");
+      if (!data?.scopes?.illustrated?.divisions || !data?.scopes?.registry?.divisions) {
+        return STATIC_WORLD_OVERVIEW;
+      }
+      return data;
+    } catch (err) {
+      if (isStaticFallbackTrigger(err)) {
+        return STATIC_WORLD_OVERVIEW;
+      }
+      throw err;
+    }
+  },
 
   getWorldPlants: async (params: {
     scope: GlobalArchiveScope;
@@ -206,8 +262,9 @@ export const edenLibraryApi = {
     favoritesOnly?: boolean;
     favorites?: string[];
   }): Promise<WorldFloraQueryResult> => {
-    const runBrowserDirect = () =>
-      queryBrowserWorldFlora({
+    const runBrowserDirect = async () => {
+      const { queryBrowserWorldFlora } = await import("./browserWorldFlora");
+      return queryBrowserWorldFlora({
         scope: params.scope,
         division: params.division ?? "all",
         trait: params.trait,
@@ -216,8 +273,9 @@ export const edenLibraryApi = {
         page: params.page ?? 1,
         limit: params.limit ?? 24,
       });
+    };
 
-    if (staticHostingMode) {
+    if (isStaticActive()) {
       return runBrowserDirect();
     }
 
@@ -244,12 +302,13 @@ export const edenLibraryApi = {
 
   getWorldSpeciesById: async (id: string): Promise<{ species: WorldFloraSpeciesDetail }> => {
     const runBrowserDirect = async () => {
+      const { getBrowserWorldSpeciesById } = await import("./browserWorldFlora");
       const species = await getBrowserWorldSpeciesById(id);
       if (!species) throw new Error("Botanical species not found.");
       return { species };
     };
 
-    if (staticHostingMode) {
+    if (isStaticActive()) {
       return runBrowserDirect();
     }
 

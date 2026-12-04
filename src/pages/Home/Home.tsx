@@ -26,7 +26,7 @@ import type { GlobalWeatherMode } from "../../types";
 
 function LeafMark({ className, style }: { className?: string; style?: CSSProperties }) {
   return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className} style={style}>
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} style={style} aria-hidden="true">
       <path d="M12 2c3.5 2.5 5 6.5 5 10a5 5 0 1 1-10 0c0-4 1.5-8 5-10z" />
       <path d="M12 8c2.5 2 3.5 5 3.5 8a3.5 3.5 0 1 1-7 0c0-3 1-6 3.5-8z" />
     </svg>
@@ -180,10 +180,10 @@ function Hero() {
               initial={false}
               animate={
                 showHeroText
-                  ? { opacity: 1, y: 0, letterSpacing: "0.32em", filter: "blur(0px)" }
-                  : { opacity: 0, y: 18, letterSpacing: "0.48em", filter: "blur(6px)" }
+                  ? { opacity: 1, y: 0, scale: 1 }
+                  : { opacity: 0, y: 16, scale: 0.96 }
               }
-              transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
               className="eyebrow mb-4 text-[10px] text-emerald-100/95 drop-shadow-[0_2px_10px_rgba(0,0,0,0.75)] sm:mb-7 sm:text-[11px]"
             >
               Botanical Arcade &amp; Flora Archive
@@ -192,17 +192,17 @@ function Hero() {
             <h1 className="max-w-5xl text-balance font-display text-[2.55rem] leading-[1.06] tracking-tight text-forest-50 drop-shadow-[0_8px_32px_rgba(0,0,0,0.82)] sm:text-6xl md:text-7xl lg:text-8xl">
               <span className="block overflow-hidden py-0.5">
                 <motion.span
-                  className="block bg-gradient-to-r from-ivory via-forest-100 to-gold bg-clip-text text-transparent"
+                  className="block bg-gradient-to-r from-ivory via-forest-100 to-gold bg-clip-text text-transparent will-change-transform"
                   initial={false}
                   animate={
                     showHeroText
-                      ? { y: "0%", opacity: 1, filter: "blur(0px)" }
-                      : { y: "115%", opacity: 0, filter: "blur(10px)" }
+                      ? { y: "0%", opacity: 1 }
+                      : { y: "110%", opacity: 0 }
                   }
                   transition={{
-                    duration: 0.85,
+                    duration: 0.72,
                     ease: [0.16, 1, 0.3, 1],
-                    delay: showHeroText && isTabletOrDesktop ? 0.08 : 0,
+                    delay: showHeroText && isTabletOrDesktop ? 0.06 : 0,
                   }}
                 >
                   Defend the Lawn.
@@ -210,17 +210,17 @@ function Hero() {
               </span>
               <span className="mt-1 block overflow-hidden py-0.5 sm:mt-0">
                 <motion.span
-                  className="block font-serif italic text-gold"
+                  className="block font-serif italic text-gold will-change-transform"
                   initial={false}
                   animate={
                     showHeroText
-                      ? { y: "0%", opacity: 1, filter: "blur(0px)" }
-                      : { y: "115%", opacity: 0, filter: "blur(10px)" }
+                      ? { y: "0%", opacity: 1 }
+                      : { y: "110%", opacity: 0 }
                   }
                   transition={{
-                    duration: 0.9,
+                    duration: 0.78,
                     ease: [0.16, 1, 0.3, 1],
-                    delay: showHeroText && isTabletOrDesktop ? 0.2 : 0,
+                    delay: showHeroText && isTabletOrDesktop ? 0.16 : 0,
                   }}
                 >
                   Explore Real Flora.
@@ -232,13 +232,13 @@ function Hero() {
               initial={false}
               animate={
                 showHeroText
-                  ? { opacity: 1, y: 0, filter: "blur(0px)" }
-                  : { opacity: 0, y: 24, filter: "blur(6px)" }
+                  ? { opacity: 1, y: 0 }
+                  : { opacity: 0, y: 20 }
               }
               transition={{
-                duration: 0.85,
+                duration: 0.72,
                 ease: [0.22, 1, 0.36, 1],
-                delay: showHeroText && isTabletOrDesktop ? 0.32 : 0,
+                delay: showHeroText && isTabletOrDesktop ? 0.24 : 0,
               }}
               className="mt-5 max-w-2xl font-serif text-lg leading-relaxed text-ivory/95 drop-shadow-[0_3px_18px_rgba(0,0,0,0.88)] sm:mt-7 sm:text-xl md:text-2xl"
             >
@@ -288,9 +288,6 @@ function Hero() {
           <motion.div
             style={{ opacity: scrollCueOpacity }}
             className="mt-6 flex shrink-0 flex-col items-center gap-2 pt-2"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.75, duration: 0.8 }}
           >
             <span className="hidden text-[10px] font-medium tracking-[0.28em] uppercase text-ivory/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] md:block">
               Scroll to enter Eden

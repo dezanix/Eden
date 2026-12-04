@@ -19,6 +19,7 @@ import {
 import {
   BotanicalImageWithFallback,
   buildOptimizedImageUrl,
+  preconnectBotanicalOrigins,
 } from "../../components/collection/BotanicalImageWithFallback";
 import { Pagination } from "../../components/collection/Pagination";
 import {
@@ -168,6 +169,29 @@ const DEFAULT_REGISTRY_DIVISIONS: WorldFloraDivision[] = [
   { id: "brown-algae", label: "Brown & Golden Algae", scientificGroup: "Ochrophyta", count: 33274 },
 ];
 
+interface CachedWorldPageState {
+  key: string;
+  items: WorldFloraCatalogItem[];
+  total: number;
+  browsableTotal: number;
+  page: number;
+  totalPages: number;
+  browsableTotalPages: number;
+  notice?: string;
+}
+
+const WORLD_PAGE_CACHE = new Map<string, CachedWorldPageState>();
+let cachedWorldOverview: WorldFloraOverviewResponse | null = null;
+
+function writeWorldPageCache(key: string, value: CachedWorldPageState) {
+  if (WORLD_PAGE_CACHE.has(key)) WORLD_PAGE_CACHE.delete(key);
+  WORLD_PAGE_CACHE.set(key, value);
+  if (WORLD_PAGE_CACHE.size > 40) {
+    const oldest = WORLD_PAGE_CACHE.keys().next().value;
+    if (oldest !== undefined) WORLD_PAGE_CACHE.delete(oldest);
+  }
+}
+
 function parseValidScope(raw: string | null): GlobalArchiveScope {
   if (raw === "registry" || raw === "illustrated") return raw;
   return "illustrated";
@@ -216,7 +240,7 @@ export default function Collection() {
   const [searchParams, setSearchParams] = useSearchParams();
   const shouldReduceMotion = useReducedMotion();
 
-  const [overview, setOverview] = useState<WorldFloraOverviewResponse | null>(null);
+  const [overview, setOverview] = useState<WorldFloraOverviewResponse | null>(cachedWorldOverview);
   const illustratedDivisions = overview?.scopes?.illustrated?.divisions ?? DEFAULT_ILLUSTRATED_DIVISIONS;
   const registryDivisions = overview?.scopes?.registry?.divisions ?? DEFAULT_REGISTRY_DIVISIONS;
 
@@ -387,6 +411,8 @@ export default function Collection() {
   }, []);
 
   useEffect(() => {
+    preconnectBotanicalOrigins();
+    if (cachedWorldOverview) return;
     let active = true;
     edenLibraryApi
       .getWorldOverview()
@@ -396,6 +422,7 @@ export default function Collection() {
           res?.scopes?.illustrated?.divisions &&
           res?.scopes?.registry?.divisions
         ) {
+          cachedWorldOverview = res;
           setOverview(res);
         }
       })
@@ -407,20 +434,13 @@ export default function Collection() {
     };
   }, []);
 
-  const [worldState, setWorldState] = useState<{
-    key: string;
-    items: WorldFloraCatalogItem[];
-    total: number;
-    browsableTotal: number;
-    page: number;
-    totalPages: number;
-    browsableTotalPages: number;
-    notice?: string;
-  } | null>(null);
+  const queryKey = `${scope}|${division}|${trait}|${urlQuery}|${sort}|${page}|${favoritesOnly ? favorites.join(",") : ""}`;
+
+  const [worldState, setWorldState] = useState<CachedWorldPageState | null>(
+    () => WORLD_PAGE_CACHE.get(queryKey) ?? null,
+  );
   const [isFetchingPage, setIsFetchingPage] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
-
-  const queryKey = `${scope}|${division}|${trait}|${urlQuery}|${sort}|${page}|${favoritesOnly ? favorites.join(",") : ""}`;
 
   useEffect(() => {
     let active = true;
@@ -509,6 +529,14 @@ export default function Collection() {
       };
     }
 
+    const cachedPage = WORLD_PAGE_CACHE.get(queryKey);
+    if (cachedPage) {
+      setWorldState(cachedPage);
+      setIsFetchingPage(false);
+      setFetchError(null);
+      return;
+    }
+
     setIsFetchingPage(true);
     setFetchError(null);
 
@@ -527,7 +555,7 @@ export default function Collection() {
         if (!res || !Array.isArray(res.items)) {
           throw new Error("Invalid archive response");
         }
-        setWorldState({
+        const nextState: CachedWorldPageState = {
           key: queryKey,
           items: res.items,
           total: res.total,
@@ -536,7 +564,11 @@ export default function Collection() {
           totalPages: res.totalPages,
           browsableTotalPages: res.browsableTotalPages,
           notice: res.notice,
-        });
+        };
+        if (!res.notice) {
+          writeWorldPageCache(queryKey, nextState);
+        }
+        setWorldState(nextState);
         setIsFetchingPage(false);
       })
       .catch(() => {
@@ -568,7 +600,7 @@ export default function Collection() {
     };
   }, [queryKey, scope, division, trait, urlQuery, sort, page, favoritesOnly, favorites]);
 
-  const activeWorld = worldState?.key === queryKey ? worldState : null;
+  const activeWorld = worldState?.key === queryKey ? worldState : (WORLD_PAGE_CACHE.get(queryKey) ?? null);
   const items = activeWorld?.items ?? [];
   const totalMatching = activeWorld?.total ?? 0;
   const browsableTotalPages = activeWorld?.browsableTotalPages ?? 1;
@@ -1393,7 +1425,8 @@ export default function Collection() {
               const isBookmarked = favorites.includes(plant.id);
               const showToxicityNote =
                 plant.toxicitySeverity && plant.toxicitySeverity !== "Non-toxic";
-              const isAboveFold = idx < 8;
+              const isPriorityCard = idx < 4;
+              const isEagerCard = idx < 10;
               const bento = getBentoCardLayout(idx, items.length);
 
               return (
@@ -1453,8 +1486,9 @@ export default function Collection() {
                       scientificName={plant.scientificName}
                       family={plant.family}
                       division={plant.division}
-                      loading={isAboveFold ? "eager" : "lazy"}
-                      fetchPriority={isAboveFold ? "high" : "auto"}
+                      loading={isEagerCard ? "eager" : "lazy"}
+                      fetchPriority={isPriorityCard ? "high" : "auto"}
+                      widths={[360, 480, 640]}
                       defaultWidth={480}
                       sizes={bento.sizes}
                       imgClassName="transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.06]"

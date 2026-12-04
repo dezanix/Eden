@@ -165,17 +165,36 @@ export default function WeatherOverlay() {
 
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(2, window.devicePixelRatio || 1);
+    let dpr = Math.min(1.5, window.devicePixelRatio || 1);
 
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      dpr = Math.min(2, window.devicePixelRatio || 1);
+      dpr = Math.min(1.5, window.devicePixelRatio || 1);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
+
+    // Reusable pre-rendered soft glow sprites for fireflies (avoids per-frame gradient allocations)
+    const createGlowSprite = (rgb: string) => {
+      const sprite = document.createElement("canvas");
+      sprite.width = 48;
+      sprite.height = 48;
+      const sctx = sprite.getContext("2d");
+      if (sctx) {
+        const g = sctx.createRadialGradient(24, 24, 0, 24, 24, 24);
+        g.addColorStop(0, `rgba(${rgb}, 0.72)`);
+        g.addColorStop(0.42, `rgba(${rgb}, 0.25)`);
+        g.addColorStop(1, `rgba(${rgb}, 0)`);
+        sctx.fillStyle = g;
+        sctx.fillRect(0, 0, 48, 48);
+      }
+      return sprite;
+    };
+    const darkFireflySprite = createGlowSprite("186, 240, 200");
+    const lightFireflySprite = createGlowSprite("47, 113, 80");
 
     // Environmental state machine
     let rainIntensity = targetModeRef.current === "rain" ? 1 : 0;
@@ -317,19 +336,48 @@ export default function WeatherOverlay() {
     }
 
     let rafId = 0;
+    let startDelayId = 0;
     let lastTime = performance.now();
+    let lastDrawTime = 0;
     let paused = document.hidden;
+    let disposed = false;
+
+    const scheduleNext = () => {
+      if (disposed || paused || rafId !== 0) return;
+      rafId = window.requestAnimationFrame(stepAndDraw);
+    };
 
     const onVisibilityChange = () => {
       paused = document.hidden;
-      if (!paused) {
+      if (paused && rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      } else if (!paused) {
         lastTime = performance.now();
+        lastDrawTime = 0;
+        scheduleNext();
       }
     };
 
     const stepAndDraw = (now: number) => {
-      rafId = window.requestAnimationFrame(stepAndDraw);
-      if (paused) return;
+      rafId = 0;
+      if (disposed || paused) return;
+
+      const isSteadyClear =
+        targetModeRef.current === "clear" &&
+        rainIntensity <= 0.01 &&
+        snowIntensity <= 0.01 &&
+        sunIntensity <= 0.01 &&
+        mistIntensity <= 0.01 &&
+        raindrops.length === 0 &&
+        snowflakes.length === 0;
+
+      // Throttle idle ambient firefly drift in Clear mode to ~30fps
+      if (isSteadyClear && lastDrawTime > 0 && now - lastDrawTime < 32) {
+        scheduleNext();
+        return;
+      }
+      lastDrawTime = now;
 
       const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       const dt = prefersReducedMotion ? rawDt * 0.2 : rawDt;
@@ -369,10 +417,11 @@ export default function WeatherOverlay() {
       ctx.clearRect(0, 0, width, height);
       const isLightTheme = themeRef.current === "light";
 
-      // 0. CLEAR: Subtle serene botanical firefly motes
+      // 0. CLEAR: Subtle serene botanical firefly motes using cached glow sprite
       if (clearIntensity > 0.01) {
+        const sprite = isLightTheme ? lightFireflySprite : darkFireflySprite;
+        const baseAlpha = clearIntensity * visibilityGain * (isLightTheme ? 0.55 : 0.8);
         ctx.save();
-        ctx.globalAlpha = clearIntensity * visibilityGain * (isLightTheme ? 0.45 : 0.72);
         for (const f of fireflies) {
           f.x += (f.vx + Math.sin(tSec * 0.7 + f.phase) * 8) * dt;
           f.y += f.vy * dt;
@@ -383,13 +432,9 @@ export default function WeatherOverlay() {
           if (f.x < -16) f.x = width + 14;
           if (f.x > width + 16) f.x = -14;
           const pulse = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(tSec * 2.1 + f.phase));
-          const halo = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.radius * 5);
-          halo.addColorStop(0, isLightTheme ? `rgba(47, 113, 80, ${0.42 * pulse})` : `rgba(186, 240, 200, ${0.55 * pulse})`);
-          halo.addColorStop(1, "rgba(186, 240, 200, 0)");
-          ctx.fillStyle = halo;
-          ctx.beginPath();
-          ctx.arc(f.x, f.y, f.radius * 5, 0, Math.PI * 2);
-          ctx.fill();
+          const size = f.radius * 10;
+          ctx.globalAlpha = baseAlpha * pulse;
+          ctx.drawImage(sprite, f.x - size * 0.5, f.y - size * 0.5, size, size);
         }
         ctx.restore();
       }
@@ -420,13 +465,14 @@ export default function WeatherOverlay() {
         ctx.fillStyle = sunHalo;
         ctx.fillRect(0, 0, width, height);
 
-        // Softly diffused warm solar bloom (blurry, dreamy atmospheric glow)
-        const corePulse = 0.9 + 0.1 * Math.sin(tSec * 0.25);
+        // Softly diffused warm solar bloom with dreamy optical blur
         ctx.save();
         ctx.filter = "blur(28px)";
-        const corona = ctx.createRadialGradient(sunOriginX, sunOriginY, 6, sunOriginX, sunOriginY, 220 * corePulse);
-        corona.addColorStop(0, "rgba(255, 250, 220, 0.45)");
-        corona.addColorStop(0.4, "rgba(255, 226, 145, 0.2)");
+        const corePulse = 0.9 + 0.1 * Math.sin(tSec * 0.25);
+        const corona = ctx.createRadialGradient(sunOriginX, sunOriginY, 6, sunOriginX, sunOriginY, 240 * corePulse);
+        corona.addColorStop(0, "rgba(255, 250, 220, 0.44)");
+        corona.addColorStop(0.35, "rgba(255, 226, 145, 0.22)");
+        corona.addColorStop(0.7, "rgba(255, 226, 145, 0.07)");
         corona.addColorStop(1, "rgba(255, 226, 145, 0)");
         ctx.fillStyle = corona;
         ctx.fillRect(0, 0, width, height);
@@ -438,16 +484,16 @@ export default function WeatherOverlay() {
         ctx.fillStyle = leftBounce;
         ctx.fillRect(0, 0, width, height);
 
-        // Very slow drifting blurry volumetric sunbeams (softly feathered shafts)
+        // Blurred volumetric sunbeams
+        ctx.filter = "blur(36px)";
         const angleDrift = Math.sin(tSec * 0.11) * 0.045;
         const rays = [
           { ox: sunOriginX + width * 0.07, oy: -60, angle: 2.34 + angleDrift, spread: 0.2, len: Math.max(width, height) * 1.28, alpha: 0.14 },
           { ox: sunOriginX, oy: -65, angle: 2.26 + angleDrift * 0.85, spread: 0.16, len: Math.max(width, height) * 1.18, alpha: 0.12 },
-          { ox: sunOriginX - width * 0.09, oy: -55, angle: 2.18 + angleDrift * 1.1, spread: 0.13, len: Math.max(width, height) * 1.08, alpha: 0.09 },
-          { ox: sunOriginX - width * 0.2, oy: -45, angle: 2.12 + angleDrift * 0.7, spread: 0.11, len: Math.max(width, height) * 0.96, alpha: 0.065 },
-          { ox: width * 0.12 + slowDriftX * 0.4, oy: -50, angle: 0.86 - angleDrift * 0.5, spread: 0.14, len: Math.max(width, height) * 0.85, alpha: 0.065 },
+          { ox: sunOriginX - width * 0.09, oy: -55, angle: 2.18 + angleDrift * 1.1, spread: 0.14, len: Math.max(width, height) * 1.08, alpha: 0.09 },
+          { ox: sunOriginX - width * 0.2, oy: -45, angle: 2.12 + angleDrift * 0.7, spread: 0.12, len: Math.max(width, height) * 0.96, alpha: 0.065 },
+          { ox: width * 0.12 + slowDriftX * 0.4, oy: -50, angle: 0.86 - angleDrift * 0.5, spread: 0.13, len: Math.max(width, height) * 0.85, alpha: 0.065 },
         ];
-        ctx.filter = "blur(36px)";
         for (let i = 0; i < rays.length; i += 1) {
           const r = rays[i];
           const pulse = 0.8 + 0.2 * Math.sin(tSec * 0.22 + i * 1.7);
@@ -468,22 +514,18 @@ export default function WeatherOverlay() {
           ctx.fill();
         }
 
-        // Soft, blurred sunlit optical flare orbs along main solar diagonal (no sharp edges)
-        const bokehSpots = [
-          { t: 0.24, r: 52, a: 0.05 },
-          { t: 0.37, r: 30, a: 0.065 },
-          { t: 0.51, r: 70, a: 0.04 },
-          { t: 0.65, r: 24, a: 0.055 },
-        ];
+        // Dreamy blurred sunlit optical bokeh orbs
         ctx.filter = "blur(18px)";
+        const bokehSpots = [
+          { t: 0.24, r: 44, a: 0.055 },
+          { t: 0.37, r: 26, a: 0.065 },
+          { t: 0.51, r: 58, a: 0.042 },
+          { t: 0.65, r: 20, a: 0.05 },
+        ];
         for (const bk of bokehSpots) {
           const bx = sunOriginX - width * bk.t * 0.52;
           const by = sunOriginY + height * (0.04 + bk.t * 0.48);
-          const orbGrad = ctx.createRadialGradient(bx, by, 0, bx, by, bk.r);
-          orbGrad.addColorStop(0, `rgba(255, 246, 200, ${bk.a * 1.35})`);
-          orbGrad.addColorStop(0.65, `rgba(255, 232, 165, ${bk.a * 0.55})`);
-          orbGrad.addColorStop(1, "rgba(255, 232, 165, 0)");
-          ctx.fillStyle = orbGrad;
+          ctx.fillStyle = `rgba(255, 242, 185, ${bk.a})`;
           ctx.beginPath();
           ctx.arc(bx, by, bk.r, 0, Math.PI * 2);
           ctx.fill();
@@ -924,16 +966,24 @@ export default function WeatherOverlay() {
 
         ctx.restore();
       }
+
+      scheduleNext();
     };
 
     window.addEventListener("resize", resize);
     document.addEventListener("visibilitychange", onVisibilityChange);
-    rafId = window.requestAnimationFrame(stepAndDraw);
+    // Defer initial weather loop briefly so hydration & LCP paint without main-thread contention
+    startDelayId = window.setTimeout(() => {
+      lastTime = performance.now();
+      scheduleNext();
+    }, 320);
 
     return () => {
+      disposed = true;
+      window.clearTimeout(startDelayId);
       window.removeEventListener("resize", resize);
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.cancelAnimationFrame(rafId);
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
     };
   }, []);
 

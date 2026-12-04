@@ -6,7 +6,6 @@ import Cursor from "./components/cursor/Cursor";
 import LoadingScreen from "./components/loading/LoadingScreen";
 import ToastBanner from "./components/toast/ToastBanner";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { FirebaseProvider } from "./contexts/FirebaseContext";
 import Home from "./pages/Home/Home";
 import { useAppStore } from "./store/useAppStore";
 import {
@@ -76,15 +75,13 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <FirebaseProvider>
-        <div className="relative min-h-screen overflow-x-clip bg-forest-950 font-body text-forest-100">
-          <Cursor />
-          <LoadingScreen />
-          <ToastBanner />
-          <ScrollToTop />
-          <AnimatedRoutes />
-        </div>
-      </FirebaseProvider>
+      <div className="relative min-h-screen overflow-x-clip bg-forest-950 font-body text-forest-100">
+        <Cursor />
+        <LoadingScreen />
+        <ToastBanner />
+        <ScrollToTop />
+        <AnimatedRoutes />
+      </div>
     </ErrorBoundary>
   );
 }

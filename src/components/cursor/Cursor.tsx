@@ -73,12 +73,21 @@ export default function Cursor() {
     let lastTime = performance.now();
 
     const resize = () => {
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
       canvas.width = Math.round(window.innerWidth * dpr);
       canvas.height = Math.round(window.innerHeight * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
+
+    let needsTick = false;
+    const ensureRunning = () => {
+      needsTick = true;
+      if (raf === 0) {
+        lastTime = performance.now();
+        raf = requestAnimationFrame(tick);
+      }
+    };
 
     const spawnParticle = (
       kind: ParticleKind,
@@ -169,7 +178,7 @@ export default function Cursor() {
         prevX = cursorX;
         prevY = cursorY;
         visible = true;
-        if (!textInputHover) {
+        if (!textInputHover && !document.fullscreenElement) {
           leafEl.style.opacity = "1";
           auraEl.style.opacity = "1";
         }
@@ -203,6 +212,7 @@ export default function Cursor() {
           BOTANICAL_COLORS[Math.floor(Math.random() * BOTANICAL_COLORS.length)],
         );
       }
+      ensureRunning();
     };
 
     const onOver = (e: MouseEvent) => {
@@ -222,6 +232,7 @@ export default function Cursor() {
         auraEl.style.opacity = hiddenBySystem ? "0" : "1";
       }
       orbitEl.style.opacity = flowerHover && visible && !hiddenBySystem ? "1" : "0";
+      if (visible) ensureRunning();
     };
 
     const onDown = (e: MouseEvent) => {
@@ -230,10 +241,12 @@ export default function Cursor() {
       if (!textInputHover) {
         spawnBurst(e.clientX, e.clientY, "click");
       }
+      ensureRunning();
     };
 
     const onUp = () => {
       dragging = false;
+      if (visible) ensureRunning();
     };
 
     const onLeave = () => {
@@ -251,11 +264,13 @@ export default function Cursor() {
     const onCustomPlant = (e: Event) => {
       const detail = (e as CustomEvent<{ x?: number; y?: number }>).detail;
       spawnBurst(detail?.x ?? cursorX, detail?.y ?? cursorY, "plant");
+      ensureRunning();
     };
 
     const onCustomWater = (e: Event) => {
       const detail = (e as CustomEvent<{ x?: number; y?: number }>).detail;
       spawnBurst(detail?.x ?? cursorX, detail?.y ?? cursorY, "water");
+      ensureRunning();
     };
 
     const drawParticle = (p: Particle) => {
@@ -316,7 +331,9 @@ export default function Cursor() {
       ctx.restore();
     };
 
+    let canvasDirty = false;
     const tick = (now: number) => {
+      raf = 0;
       const dt = Math.min(48, now - lastTime);
       lastTime = now;
 
@@ -342,22 +359,46 @@ export default function Cursor() {
       auraEl.style.transform = `translate3d(${smoothX}px, ${smoothY}px, 0) translate(-50%, -50%) scale(${hovering ? 1.35 : 1})`;
       orbitEl.style.transform = `translate3d(${smoothX}px, ${smoothY}px, 0) translate(-50%, -50%) rotate(${(now * 0.08) % 360}deg)`;
 
-      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      let activeCount = 0;
       for (let i = 0; i < POOL_SIZE; i += 1) {
-        const p = pool[i];
-        if (!p.active) continue;
-        p.age += dt;
-        if (p.age >= p.maxAge) {
-          p.active = false;
-          continue;
+        if (pool[i].active) {
+          activeCount += 1;
+          break;
         }
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.rotation += p.spin * dt;
-        drawParticle(p);
       }
 
-      raf = requestAnimationFrame(tick);
+      if (activeCount > 0 || canvasDirty) {
+        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        let remaining = 0;
+        for (let i = 0; i < POOL_SIZE; i += 1) {
+          const p = pool[i];
+          if (!p.active) continue;
+          p.age += dt;
+          if (p.age >= p.maxAge) {
+            p.active = false;
+            continue;
+          }
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.rotation += p.spin * dt;
+          drawParticle(p);
+          remaining += 1;
+        }
+        canvasDirty = remaining > 0;
+        activeCount = remaining;
+      }
+
+      const settling =
+        Math.abs(cursorX - smoothX) > 0.25 ||
+        Math.abs(cursorY - smoothY) > 0.25 ||
+        Math.abs(tiltOffset) > 0.15 ||
+        (flowerHover && visible && !inFullscreen);
+
+      if (needsTick && (activeCount > 0 || canvasDirty || settling)) {
+        raf = requestAnimationFrame(tick);
+      } else {
+        needsTick = false;
+      }
     };
 
     window.addEventListener("resize", resize);
@@ -369,7 +410,6 @@ export default function Cursor() {
     window.addEventListener("eden:plant", onCustomPlant);
     window.addEventListener("eden:water", onCustomWater);
     document.documentElement.addEventListener("mouseleave", onLeave);
-    raf = requestAnimationFrame(tick);
 
     return () => {
       window.removeEventListener("resize", resize);
@@ -381,7 +421,7 @@ export default function Cursor() {
       window.removeEventListener("eden:plant", onCustomPlant);
       window.removeEventListener("eden:water", onCustomWater);
       document.documentElement.removeEventListener("mouseleave", onLeave);
-      cancelAnimationFrame(raf);
+      if (raf !== 0) cancelAnimationFrame(raf);
     };
   }, []);
 

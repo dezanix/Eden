@@ -225,8 +225,8 @@ async function getOptimizedImage(
       outBuffer = await pipeline.avif({ quality: 52, effort: 2 }).toBuffer();
       contentType = "image/avif";
     } else if (format === "webp") {
-      const quality = width <= 32 ? 42 : width <= 480 ? 78 : 82;
-      outBuffer = await pipeline.webp({ quality, effort: 3 }).toBuffer();
+      const quality = width <= 32 ? 42 : width <= 480 ? 74 : 80;
+      outBuffer = await pipeline.webp({ quality, effort: 2 }).toBuffer();
       contentType = "image/webp";
     } else {
       outBuffer = await pipeline.jpeg({ quality: 82, mozjpeg: true }).toBuffer();
