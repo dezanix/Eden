@@ -1,77 +1,26 @@
-export type ToolType = "select" | "plant" | "move" | "erase" | "decorate";
+export type GlobalWeatherMode = "clear" | "rain" | "sunshine" | "snow" | "mist";
 
-export type ObjectType =
-  | "flower"
-  | "tree"
-  | "bush"
-  | "herb"
-  | "rock"
-  | "pond"
-  | "path"
-  | "lantern"
-  | "fence"
-  | "bench";
+export type AsmrTrackId =
+  | "auto"
+  | "gentle-rain"
+  | "heavy-rain"
+  | "rain-window"
+  | "gentle-wind"
+  | "forest"
+  | "birds"
+  | "flowing-water"
+  | "winter-wind"
+  | "summer-ambience";
 
-export interface PlacedObject {
-  id: string;
-  type: ObjectType;
-  speciesId?: string;
-  x: number; // garden coordinates, 0..100
-  y: number; // garden coordinates, 0..100
-  rotation: number; // degrees
-  scale: number;
-  layer: number;
-}
-
-export interface EnvConfig {
-  id: string;
-  name: string;
-  skyTop: string;
-  skyBottom: string;
-  ground: string;
-  sun: string;
-  accent: string;
-  fog: string;
-}
-
-export interface PlantState {
-  id: string;
-  progress: number; // 0..1
-  hydrated: boolean;
-  bloomed: boolean;
-  plantedAt: number;
-  updatedAt: number;
-  durationMs: number;
-}
-
-export interface JournalEntry {
-  id: string;
-  date: string;
-  note: string;
-  milestone: string;
-}
-
-export interface SoundSettings {
+export interface AudioSettings {
   enabled: boolean;
-  volume: number; // 0..1
-  ambience: "forest" | "meadow" | "night" | "tropical";
+  masterVolume: number; // 0..1
+  ambientVolume: number; // 0..1
+  track: AsmrTrackId;
 }
 
-export interface UserProfile {
-  name: string;
-  gardenName: string;
-  joinedAt: number;
-}
-
-export interface Stats {
-  planted: number;
-  watered: number;
-  bloomed: number;
-  placed: number;
-}
-
-export interface Camera {
-  x: number;
-  y: number;
-  scale: number;
+export interface ToastMessage {
+  id: number;
+  message: string;
+  tone: "success" | "info" | "warn" | "error";
 }

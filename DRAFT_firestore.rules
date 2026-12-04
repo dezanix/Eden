@@ -1,0 +1,135 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Boot connectivity probe document (no PII)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // ---------------- Global Helpers ----------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid is string;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    // ---------------- Validation Blueprints ----------------
+    function isValidPvzGameSave(data, userId, gameId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'gameId',
+          'currentLevel',
+          'highestUnlockedLevel',
+          'levelsCompleted',
+          'highScore',
+          'totalZombiesDefeated',
+          'totalSunCollected',
+          'totalGamesPlayed',
+          'totalPlantsPlaced',
+          'achievements',
+          'soundMuted',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'gameId',
+          'currentLevel',
+          'highestUnlockedLevel',
+          'levelsCompleted',
+          'highScore',
+          'totalZombiesDefeated',
+          'totalSunCollected',
+          'totalGamesPlayed',
+          'totalPlantsPlaced',
+          'achievements',
+          'soundMuted',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && data.id == gameId && isValidId(data.id)
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid && isValidId(data.userId)
+        && data.gameId == 'plants-vs-zombies' && gameId == 'plants-vs-zombies'
+        && data.currentLevel is int && data.currentLevel >= 1 && data.currentLevel <= 6
+        && data.highestUnlockedLevel is int && data.highestUnlockedLevel >= 1 && data.highestUnlockedLevel <= 6
+        && data.currentLevel <= data.highestUnlockedLevel
+        && data.levelsCompleted is list && data.levelsCompleted.size() <= 20
+        && (data.levelsCompleted.size() == 0 || (data.levelsCompleted[0] is int && data.levelsCompleted[0] >= 1 && data.levelsCompleted[0] <= 6))
+        && data.highScore is int && data.highScore >= 0 && data.highScore <= 10000000
+        && data.totalZombiesDefeated is int && data.totalZombiesDefeated >= 0 && data.totalZombiesDefeated <= 1000000
+        && data.totalSunCollected is int && data.totalSunCollected >= 0 && data.totalSunCollected <= 10000000
+        && data.totalGamesPlayed is int && data.totalGamesPlayed >= 0 && data.totalGamesPlayed <= 100000
+        && data.totalPlantsPlaced is int && data.totalPlantsPlaced >= 0 && data.totalPlantsPlaced <= 1000000
+        && data.achievements is list && data.achievements.size() <= 30
+        && (data.achievements.size() == 0 || (data.achievements[0] is string && data.achievements[0].size() <= 64))
+        && data.soundMuted is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------- Optional PvZ Cloud Save Subcollection ----------------
+    match /users/{userId} {
+      allow read, write: if false;
+
+      match /gameSaves/{gameId} {
+        allow get: if isValidId(userId) && isValidId(gameId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(gameId)
+          && isOwner(userId)
+          && isValidPvzGameSave(incoming(), userId, gameId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId)
+          && isValidId(gameId)
+          && isOwner(userId)
+          && isValidPvzGameSave(incoming(), userId, gameId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().gameId == existing().gameId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'currentLevel',
+            'highestUnlockedLevel',
+            'levelsCompleted',
+            'highScore',
+            'totalZombiesDefeated',
+            'totalSunCollected',
+            'totalGamesPlayed',
+            'totalPlantsPlaced',
+            'achievements',
+            'soundMuted',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(gameId) && isOwner(userId);
+      }
+    }
+  }
+}

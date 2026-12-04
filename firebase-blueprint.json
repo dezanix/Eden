@@ -1,0 +1,49 @@
+{
+  "entities": {
+    "PvzGameSave": {
+      "title": "PvzGameSave",
+      "description": "Cloud-synced Plants vs. Zombies campaign progression, high score, lifetime botanical defense telemetry, and game achievements.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameId": { "type": "string", "enum": ["plants-vs-zombies"] },
+        "currentLevel": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "highestUnlockedLevel": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "levelsCompleted": { "type": "array" },
+        "highScore": { "type": "integer", "minimum": 0, "maximum": 10000000 },
+        "totalZombiesDefeated": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "totalSunCollected": { "type": "integer", "minimum": 0, "maximum": 10000000 },
+        "totalGamesPlayed": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "totalPlantsPlaced": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+        "achievements": { "type": "array" },
+        "soundMuted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "userId",
+        "gameId",
+        "currentLevel",
+        "highestUnlockedLevel",
+        "levelsCompleted",
+        "highScore",
+        "totalZombiesDefeated",
+        "totalSunCollected",
+        "totalGamesPlayed",
+        "totalPlantsPlaced",
+        "achievements",
+        "soundMuted",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/gameSaves/{gameId}": {
+      "schema": { "$ref": "#/entities/PvzGameSave" },
+      "description": "Optional per-user cloud save progression for Plants vs. Zombies inside EDEN Games."
+    }
+  }
+}
