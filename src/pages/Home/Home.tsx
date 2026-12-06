@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import Glass from "../../components/glass/Glass";
 import HeroScrollBackdrop from "../../components/home/HeroScrollBackdrop";
+import { GentleBloom } from "../../components/motion/GentleBloom";
 import { useAppStore } from "../../store/useAppStore";
 import type { GlobalWeatherMode } from "../../types";
 
@@ -410,28 +411,16 @@ function HomeSections() {
   return (
     <div className="relative z-10 mt-6 space-y-14 px-5 pb-28 sm:mt-10 sm:space-y-20 sm:px-6 sm:pb-32">
       <section className="mx-auto max-w-6xl pt-4">
-        <motion.div
-          initial={{ opacity: 0, y: 24 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.7 }}
-          className="text-center"
-        >
+        <GentleBloom className="text-center">
           <div className="eyebrow mb-3 text-emerald-200/75">Inside EDEN</div>
           <h2 className="font-display text-3xl text-forest-50 sm:text-4xl md:text-5xl">
             Play, study, and unwind.
           </h2>
-        </motion.div>
+        </GentleBloom>
 
         <div className="mt-8 grid gap-5 sm:mt-12 md:grid-cols-3 md:gap-6">
           {pillars.map((p, i) => (
-            <motion.div
-              key={p.title}
-              initial={{ opacity: 0, y: 24 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.65, delay: i * 0.08 }}
-            >
+            <GentleBloom key={p.title} delayMs={i * 90}>
               <Link to={p.to} className="group block h-full">
                 <Glass
                   variant="floating"
@@ -450,13 +439,13 @@ function HomeSections() {
                   </div>
                 </Glass>
               </Link>
-            </motion.div>
+            </GentleBloom>
           ))}
         </div>
       </section>
 
       {/* Interactive Global Weather & ASMR Preview */}
-      <section className="mx-auto max-w-6xl">
+      <GentleBloom as="section" className="mx-auto max-w-6xl">
         <Glass variant="emerald" className="rounded-[2rem] px-7 py-12 md:px-12">
           <div className="flex flex-wrap items-end justify-between gap-6">
             <div>
@@ -505,7 +494,7 @@ function HomeSections() {
             })}
           </div>
         </Glass>
-      </section>
+      </GentleBloom>
     </div>
   );
 }

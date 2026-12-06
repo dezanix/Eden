@@ -44,6 +44,7 @@
   --animate-firefly: firefly 11s linear infinite;
   --animate-fog: fog 16s ease-in-out infinite;
   --animate-shimmer: shimmer 5s ease-in-out infinite;
+  --animate-gentle-bloom: gentle-bloom 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes float {
@@ -81,6 +82,35 @@
 @keyframes shimmer {
   0%, 100% { opacity: 0.45; }
   50% { opacity: 0.95; }
+}
+@keyframes gentle-bloom {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.gentle-bloom {
+  opacity: 0;
+  transform: scale(0.95) translate3d(0, 12px, 0);
+  will-change: opacity, transform;
+}
+
+.gentle-bloom[data-in-view="true"],
+.gentle-bloom.is-visible {
+  animation: gentle-bloom 0.72s cubic-bezier(0.22, 1, 0.36, 1) var(--gentle-bloom-delay, 0ms) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gentle-bloom {
+    opacity: 1;
+    transform: none;
+    will-change: auto;
+  }
 }
 
 html {

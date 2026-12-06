@@ -8,6 +8,7 @@ import {
   Zap,
 } from "lucide-react";
 import Glass from "../../components/glass/Glass";
+import { GentleBloom } from "../../components/motion/GentleBloom";
 import {
   PLANT_CARDS,
   PVZ_LEVELS,
@@ -110,34 +111,35 @@ export default function GamesHub() {
           </div>
 
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {PVZ_LEVELS.map((lvl) => (
-              <Link
-                key={lvl.id}
-                to={`/games/plants-vs-zombies?stage=${lvl.id}`}
-                className={`glass group flex flex-col justify-between rounded-3xl p-5 transition hover:-translate-y-0.5 ${
-                  lvl.freePlay
-                    ? "border-gold/35 hover:border-gold/60"
-                    : "hover:border-emerald-300/45"
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`font-mono text-xs tracking-widest uppercase ${lvl.freePlay ? "text-gold" : "text-emerald-200/80"}`}>
-                      {lvl.endless ? "Endless Mode · Free" : `Stage 0${lvl.id}`}
-                    </span>
-                    <Sparkles className="h-4 w-4 text-gold" />
+            {PVZ_LEVELS.map((lvl, idx) => (
+              <GentleBloom key={lvl.id} delayMs={idx * 55}>
+                <Link
+                  to={`/games/plants-vs-zombies?stage=${lvl.id}`}
+                  className={`glass group flex h-full flex-col justify-between rounded-3xl p-5 transition hover:-translate-y-0.5 ${
+                    lvl.freePlay
+                      ? "border-gold/35 hover:border-gold/60"
+                      : "hover:border-emerald-300/45"
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`font-mono text-xs tracking-widest uppercase ${lvl.freePlay ? "text-gold" : "text-emerald-200/80"}`}>
+                        {lvl.endless ? "Endless Mode · Free" : `Stage 0${lvl.id}`}
+                      </span>
+                      <Sparkles className="h-4 w-4 text-gold" />
+                    </div>
+                    <h3 className="mt-2 font-display text-2xl text-forest-50 group-hover:text-emerald-200">
+                      {lvl.name}
+                    </h3>
+                    <p className="mt-1.5 font-serif text-base text-forest-100/75">{lvl.subtitle}</p>
                   </div>
-                  <h3 className="mt-2 font-display text-2xl text-forest-50 group-hover:text-emerald-200">
-                    {lvl.name}
-                  </h3>
-                  <p className="mt-1.5 font-serif text-base text-forest-100/75">{lvl.subtitle}</p>
-                </div>
 
-                <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs text-forest-200/70">
-                  <span>Starting Sun: {lvl.startingSun}</span>
-                  <span>{lvl.freePlay ? "Play Free" : "Play Stage"}</span>
-                </div>
-              </Link>
+                  <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3 text-xs text-forest-200/70">
+                    <span>Starting Sun: {lvl.startingSun}</span>
+                    <span>{lvl.freePlay ? "Play Free" : "Play Stage"}</span>
+                  </div>
+                </Link>
+              </GentleBloom>
             ))}
           </div>
         </section>
@@ -147,8 +149,8 @@ export default function GamesHub() {
           <p className="eyebrow text-emerald-200/75">Tactical Flora</p>
           <h2 className="mt-2 font-display text-3xl text-forest-50">Playable Botanical Arsenal</h2>
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {PLANT_CARDS.map((card) => (
-              <div key={card.id} className="glass-dark rounded-3xl p-5">
+            {PLANT_CARDS.map((card, idx) => (
+              <GentleBloom key={card.id} delayMs={Math.min(idx * 45, 280)} className="glass-dark rounded-3xl p-5">
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className="h-3 w-3 rounded-full"
@@ -164,13 +166,13 @@ export default function GamesHub() {
                   <span>Recharge: {card.cooldownSec}s</span>
                   <span>Ready to Plant</span>
                 </div>
-              </div>
+              </GentleBloom>
             ))}
           </div>
         </section>
 
         {/* Instant Play Callout */}
-        <section className="glass-dark rounded-3xl p-6">
+        <GentleBloom as="section" className="glass-dark rounded-3xl p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h3 className="font-display text-xl text-forest-50">Instant Browser Play</h3>
@@ -185,7 +187,7 @@ export default function GamesHub() {
               <Zap className="h-3.5 w-3.5 text-gold" /> Launch Arena
             </Link>
           </div>
-        </section>
+        </GentleBloom>
       </div>
     </div>
   );
